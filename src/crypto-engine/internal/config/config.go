@@ -23,6 +23,14 @@ type Config struct {
 	RedisPassword   string
 	SSOAuthority    string
 	WebPortalURL    string
+	S3Endpoint      string
+	S3Region        string
+	S3Bucket        string
+	S3KeyPrefix     string
+	S3AccessKey     string
+	S3SecretKey     string
+	S3UseSSL        bool
+	S3PathStyle     bool
 }
 
 // LoadConfig reads configuration from .env (if present) and environment variables.
@@ -54,6 +62,14 @@ func LoadConfig() (*Config, error) {
 		RedisPassword:   getEnv("REDIS_PASSWORD", ""),
 		SSOAuthority:    getEnv("SSO_AUTHORITY", ""),
 		WebPortalURL:    getEnv("WEB_PORTAL_URL", "http://localhost:3000"),
+		S3Endpoint:      getEnv("S3_ENDPOINT", ""),
+		S3Region:        getEnv("S3_REGION", "garage"),
+		S3Bucket:        getEnv("S3_BUCKET", "app-assets"),
+		S3KeyPrefix:     getEnv("S3_KEY_PREFIX", "quicksign/signed"),
+		S3AccessKey:     getEnv("S3_ACCESS_KEY", ""),
+		S3SecretKey:     getEnv("S3_SECRET_KEY", ""),
+		S3UseSSL:        getEnvBool("S3_USE_SSL", strings.HasPrefix(strings.ToLower(getEnv("S3_ENDPOINT", "")), "https://")),
+		S3PathStyle:     getEnvBool("S3_PATH_STYLE", true),
 	}
 
 	return cfg, nil
@@ -103,4 +119,16 @@ func getEnv(key, defaultVal string) string {
 		return defaultVal
 	}
 	return strings.TrimSpace(val)
+}
+
+func getEnvBool(key string, defaultVal bool) bool {
+	val := strings.TrimSpace(os.Getenv(key))
+	if val == "" {
+		return defaultVal
+	}
+	parsed, err := strconv.ParseBool(val)
+	if err != nil {
+		return defaultVal
+	}
+	return parsed
 }

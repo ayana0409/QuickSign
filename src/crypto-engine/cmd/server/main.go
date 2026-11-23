@@ -21,6 +21,7 @@ import (
 	"quicksign/crypto-engine/internal/adapters/outbound/pdf_pades"
 	"quicksign/crypto-engine/internal/adapters/outbound/postgres"
 	"quicksign/crypto-engine/internal/adapters/outbound/redis"
+	"quicksign/crypto-engine/internal/adapters/outbound/s3_storage"
 	vaultAdapter "quicksign/crypto-engine/internal/adapters/outbound/vault"
 	"quicksign/crypto-engine/internal/config"
 	"quicksign/crypto-engine/internal/core/services"
@@ -135,10 +136,37 @@ func main() {
 
 	// 7. Setup HTTP REST Server (Port :50052)
 	var httpServer *http.Server
+	var signingService *services.SigningService
 	if pgRepo != nil {
-		signingService, err := services.NewSigningService(vaultStore, pgRepo, padesAdapter, jwsAdapter, cfg.WebPortalURL)
+		var s3Adapter *s3_storage.S3StorageAdapter
+		if cfg.S3Endpoint != "" && cfg.S3AccessKey != "" && cfg.S3SecretKey != "" {
+			adapter, s3Err := s3_storage.NewS3StorageAdapter(s3_storage.S3Config{
+				Endpoint:  cfg.S3Endpoint,
+				Region:    cfg.S3Region,
+				Bucket:    cfg.S3Bucket,
+				KeyPrefix: cfg.S3KeyPrefix,
+				AccessKey: cfg.S3AccessKey,
+				SecretKey: cfg.S3SecretKey,
+				UseSSL:    cfg.S3UseSSL,
+				PathStyle: cfg.S3PathStyle,
+			})
+			if s3Err != nil {
+				log.Printf("[WARN] Failed to initialize S3 storage adapter: %v. Signed PDFs will not be uploaded to S3.", s3Err)
+			} else {
+				s3Adapter = adapter
+				log.Printf("[INFO] S3 storage adapter initialized (bucket='%s', prefix='%s', pathStyle=%v).", cfg.S3Bucket, cfg.S3KeyPrefix, cfg.S3PathStyle)
+			}
+		} else {
+			log.Println("[WARN] S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY not configured. Running without S3 PDF storage.")
+		}
+
+		var err error
+		signingService, err = services.NewSigningService(vaultStore, pgRepo, padesAdapter, jwsAdapter, cfg.WebPortalURL)
 		if err != nil {
 			log.Fatalf("[FATAL] Failed to initialize SigningService: %v", err)
+		}
+		if s3Adapter != nil {
+			signingService.EnableStorage(s3Adapter, 2)
 		}
 
 		verifyService, err := services.NewVerificationService(pgRepo, redisCache, padesAdapter, jwsAdapter)
@@ -149,12 +177,14 @@ func main() {
 		authMiddleware := httpAdapter.NewAuthMiddleware(pgRepo, redisCache, cfg.SSOAuthority)
 		signHandler := httpAdapter.NewSignHandler(signingService)
 		verifyHandler := httpAdapter.NewVerifyHandler(verifyService)
+		documentHandler := httpAdapter.NewDocumentHandler(pgRepo, s3Adapter)
 
 		router := httpAdapter.NewRouter(httpAdapter.RouterConfig{
-			AuthMiddleware: authMiddleware,
-			SignHandler:    signHandler,
-			VerifyHandler:  verifyHandler,
-			DevMode:        cfg.IsDevelopment(),
+			AuthMiddleware:  authMiddleware,
+			SignHandler:     signHandler,
+			VerifyHandler:   verifyHandler,
+			DocumentHandler: documentHandler,
+			DevMode:         cfg.IsDevelopment(),
 		})
 
 		httpServer = &http.Server{
@@ -202,6 +232,10 @@ func main() {
 		if err := httpServer.Shutdown(shutdownCtx); err != nil {
 			log.Printf("[ERROR] HTTP server shutdown error: %v", err)
 		}
+	}
+
+	if signingService != nil {
+		signingService.Close()
 	}
 
 	if pgRepo != nil {

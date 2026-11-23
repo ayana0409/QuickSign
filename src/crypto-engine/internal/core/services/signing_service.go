@@ -10,7 +10,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,13 +22,72 @@ import (
 	"quicksign/crypto-engine/pkg/memguard"
 )
 
+type storageUploadTask struct {
+	docID   string
+	userID  string
+	docCode string
+	content []byte
+}
+
 // SigningService implements ports.DocumentSigningUseCase.
 type SigningService struct {
-	vaultPort  ports.VaultKeyStorePort
-	repoPort   ports.DocumentRepositoryPort
+	vaultPort    ports.VaultKeyStorePort
+	repoPort     ports.DocumentRepositoryPort
 	pdfPort      ports.PdfCryptoPort
 	jwsPort      ports.JwsCryptoPort
+	storagePort  ports.DocumentStoragePort
 	webPortalURL string
+
+	uploadQueue chan storageUploadTask
+	uploadWg    sync.WaitGroup
+	closeOnce   sync.Once
+}
+
+// EnableStorage attaches an S3 storage adapter and starts a bounded background worker pool
+// so S3 uploads never block the immediate HTTP PDF signing response.
+func (s *SigningService) EnableStorage(storagePort ports.DocumentStoragePort, workerCount int) {
+	if storagePort == nil {
+		return
+	}
+	if workerCount <= 0 {
+		workerCount = 2
+	}
+
+	s.storagePort = storagePort
+	s.uploadQueue = make(chan storageUploadTask, 64)
+
+	for range workerCount {
+		s.uploadWg.Add(1)
+		go s.runUploadWorker()
+	}
+}
+
+// Close drains pending S3 upload tasks and waits for all background workers to exit cleanly.
+func (s *SigningService) Close() {
+	s.closeOnce.Do(func() {
+		if s.uploadQueue != nil {
+			close(s.uploadQueue)
+			s.uploadWg.Wait()
+		}
+	})
+}
+
+func (s *SigningService) runUploadWorker() {
+	defer s.uploadWg.Done()
+	for task := range s.uploadQueue {
+		uploadCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		objectKey, err := s.storagePort.SaveSignedDocument(uploadCtx, task.userID, task.docCode, task.content)
+		if err != nil {
+			log.Printf("[WARN] Background S3 upload failed for document '%s': %v", task.docCode, err)
+			cancel()
+			continue
+		}
+
+		if err := s.repoPort.UpdateDocumentStoragePath(uploadCtx, task.docID, objectKey); err != nil {
+			log.Printf("[WARN] Failed to update storage_path for document '%s': %v", task.docCode, err)
+		}
+		cancel()
+	}
 }
 
 // NewSigningService constructs a new SigningService instance.
@@ -142,6 +203,22 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 
 	if err := s.repoPort.SaveSignedDocument(ctx, docEntity); err != nil {
 		return nil, fmt.Errorf("failed to save signed document record: %w", err)
+	}
+
+	// Offload S3 upload to bounded background worker pool so signing response stays fast.
+	if s.storagePort != nil && s.uploadQueue != nil {
+		contentCopy := make([]byte, len(signedBytes))
+		copy(contentCopy, signedBytes)
+		select {
+		case s.uploadQueue <- storageUploadTask{
+			docID:   docEntity.ID,
+			userID:  input.UserID,
+			docCode: docCode,
+			content: contentCopy,
+		}:
+		default:
+			log.Printf("[WARN] S3 upload queue full; skipping persistence for document '%s'", docCode)
+		}
 	}
 
 	return &domain.SignPdfOutput{
