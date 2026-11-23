@@ -11,6 +11,8 @@ namespace QuickSign.Domain.Certificates;
 public sealed class Certificate : AggregateRoot<Guid>
 {
     public string UserId { get; private set; } = default!;
+    public string? OwnerUserName { get; private set; }
+    public string? OwnerEmail { get; private set; }
     public string SubjectName { get; private set; } = default!;
     public string SerialNumber { get; private set; } = default!;
     public KeyAlgorithmType Algorithm { get; private set; }
@@ -37,7 +39,9 @@ public sealed class Certificate : AggregateRoot<Guid>
         KeyAlgorithmType algorithm,
         string publicKeyPem,
         string vaultKeyPath,
-        DateTimeOffset expiresAt) : base(id)
+        DateTimeOffset expiresAt,
+        string? ownerUserName = null,
+        string? ownerEmail = null) : base(id)
     {
         if (string.IsNullOrWhiteSpace(userId))
             throw new ArgumentException("UserId cannot be empty.", nameof(userId));
@@ -55,6 +59,8 @@ public sealed class Certificate : AggregateRoot<Guid>
             throw new ArgumentException("VaultKeyPath cannot be empty.", nameof(vaultKeyPath));
 
         UserId = userId.Trim();
+        OwnerUserName = string.IsNullOrWhiteSpace(ownerUserName) ? null : ownerUserName.Trim();
+        OwnerEmail = string.IsNullOrWhiteSpace(ownerEmail) ? null : ownerEmail.Trim();
         SubjectName = subjectName.Trim();
         SerialNumber = serialNumber.Trim();
         Algorithm = algorithm;

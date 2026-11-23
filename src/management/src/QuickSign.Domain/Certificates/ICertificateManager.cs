@@ -16,5 +16,7 @@ public interface ICertificateManager
         string publicKeyPem,
         string vaultKeyPath,
         DateTimeOffset expiresAt,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? ownerUserName = null,
+        string? ownerEmail = null);
 }

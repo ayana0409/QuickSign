@@ -108,6 +108,16 @@ namespace QuickSign.EntityFrameworkCore.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<string>("OwnerEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_email");
+
+                    b.Property<string>("OwnerUserName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("owner_user_name");
+
                     b.Property<string>("PublicKeyPem")
                         .IsRequired()
                         .HasColumnType("text")

@@ -25,6 +25,14 @@ public sealed class CertificateConfiguration : IEntityTypeConfiguration<Certific
             .IsRequired();
         builder.HasIndex(x => x.UserId);
 
+        builder.Property(x => x.OwnerUserName)
+            .HasColumnName("owner_user_name")
+            .HasMaxLength(128);
+
+        builder.Property(x => x.OwnerEmail)
+            .HasColumnName("owner_email")
+            .HasMaxLength(256);
+
         builder.Property(x => x.SubjectName)
             .HasColumnName("subject_name")
             .HasMaxLength(CertificateConsts.MaxSubjectNameLength)

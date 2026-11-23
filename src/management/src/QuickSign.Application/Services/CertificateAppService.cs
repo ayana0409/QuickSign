@@ -75,7 +75,9 @@ public sealed class CertificateAppService : ICertificateAppService
             keyMaterial.PublicKeyPem,
             keyMaterial.VaultKeyPath,
             expiresAt,
-            cancellationToken);
+            cancellationToken,
+            _currentUserService.UserName,
+            _currentUserService.Email);
 
         // 3. Persist to PostgreSQL database with Compensating Transaction rollback safety
         try
@@ -114,7 +116,7 @@ public sealed class CertificateAppService : ICertificateAppService
                 404);
 
         // Check ownership or Admin role
-        if (certificate.UserId != userId && !_currentUserService.IsInRole("Admin"))
+        if (certificate.UserId != userId && !_currentUserService.IsAdmin)
         {
             throw new BusinessException(
                 QuickSignDomainErrorCodes.UnauthorizedCertificateAccess,
@@ -150,7 +152,7 @@ public sealed class CertificateAppService : ICertificateAppService
                 "Certificate not found.",
                 404);
 
-        if (certificate.UserId != userId && !_currentUserService.IsInRole("Admin"))
+        if (certificate.UserId != userId && !_currentUserService.IsAdmin)
         {
             throw new BusinessException(
                 QuickSignDomainErrorCodes.UnauthorizedCertificateAccess,

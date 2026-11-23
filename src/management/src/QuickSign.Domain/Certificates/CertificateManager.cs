@@ -26,7 +26,9 @@ public sealed class CertificateManager : ICertificateManager
         string publicKeyPem,
         string vaultKeyPath,
         DateTimeOffset expiresAt,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserName = null,
+        string? ownerEmail = null)
     {
         // Enforce maximum active certificates policy (limit = 5)
         var activeCount = await _certificateRepository.CountActiveByUserIdAsync(userId, cancellationToken);
@@ -51,6 +53,8 @@ public sealed class CertificateManager : ICertificateManager
             algorithm,
             publicKeyPem,
             vaultKeyPath,
-            expiresAt);
+            expiresAt,
+            ownerUserName,
+            ownerEmail);
     }
 }
