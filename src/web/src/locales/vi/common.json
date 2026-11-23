@@ -8,5 +8,7 @@
   "showPassword": "Hiện mật khẩu",
   "hidePassword": "Ẩn mật khẩu",
   "roleUser": "Thành viên",
-  "roleAdmin": "Quản trị viên"
+  "roleAdmin": "Quản trị viên",
+  "collapseSidebar": "Thu gọn thanh điều hướng",
+  "expandSidebar": "Mở rộng thanh điều hướng"
 }

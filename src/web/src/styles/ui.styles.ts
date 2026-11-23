@@ -20,7 +20,7 @@ export const uiStyles = {
       "mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6",
     dashboardShell: "min-h-[100dvh] flex flex-col lg:flex-row",
     dashboardSidebar:
-      "hidden lg:flex lg:w-64 lg:shrink-0 flex-col justify-between border-r border-white/[0.06] bg-[#07080B] p-5",
+      "hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] lg:shrink-0 flex-col justify-between border-r border-white/[0.06] bg-[#07080B] transition-[width,padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
     dashboardMain: "flex-1 min-w-0 px-4 py-6 sm:px-8 sm:py-8 lg:px-10",
     dashboardContent: "mx-auto max-w-5xl space-y-6",
   },
