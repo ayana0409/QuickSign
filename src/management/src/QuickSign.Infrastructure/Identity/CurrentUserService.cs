@@ -34,6 +34,34 @@ public sealed class CurrentUserService : ICurrentUserService
         }
     }
 
+    public string? UserName
+    {
+        get
+        {
+            var user = User;
+            if (user == null || user.Identity?.IsAuthenticated != true)
+                return null;
+
+            return user.FindFirst("preferred_username")?.Value
+                ?? user.FindFirst("unique_name")?.Value
+                ?? user.FindFirst(ClaimTypes.Name)?.Value
+                ?? user.FindFirst("name")?.Value;
+        }
+    }
+
+    public string? Email
+    {
+        get
+        {
+            var user = User;
+            if (user == null || user.Identity?.IsAuthenticated != true)
+                return null;
+
+            return user.FindFirst("email")?.Value
+                ?? user.FindFirst(ClaimTypes.Email)?.Value;
+        }
+    }
+
     public string GetRequiredUserId()
     {
         return UserId ?? throw new BusinessException(
@@ -43,6 +71,8 @@ public sealed class CurrentUserService : ICurrentUserService
     }
 
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated ?? false;
+
+    public bool IsAdmin => IsInRole("Admin") || IsInRole("sso-admin");
 
     public bool IsInRole(string role)
     {

@@ -6,6 +6,8 @@ public sealed class CertificateResponseDto
 {
     public Guid Id { get; set; }
     public string UserId { get; set; } = default!;
+    public string? OwnerUserName { get; set; }
+    public string? OwnerEmail { get; set; }
     public string SubjectName { get; set; } = default!;
     public string SerialNumber { get; set; } = default!;
     public KeyAlgorithmType Algorithm { get; set; }
