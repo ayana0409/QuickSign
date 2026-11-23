@@ -62,7 +62,7 @@ export function DocumentsList() {
         doc.documentName.replace(/\.(pdf|json)$/i, "") || doc.documentCode;
       const fallbackName =
         doc.docType === 2
-          ? `${doc.documentCode}_signed.json`
+          ? `${doc.documentCode}.jws`
           : `${baseName}_signed.pdf`;
 
       const res = await cryptoService.downloadSignedDocument(

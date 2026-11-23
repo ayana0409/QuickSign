@@ -54,8 +54,8 @@ func (h *DocumentHandler) HandleDownloadDocument(w http.ResponseWriter, r *http.
 	}
 
 	if doc.DocType == domain.DocumentTypeJson {
-		fileName := fmt.Sprintf("%s_signed.json", doc.DocumentCode)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		fileName := fmt.Sprintf("%s.jws", doc.DocumentCode)
+		w.Header().Set("Content-Type", "application/jose; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
 		w.Header().Set("X-Document-Code", doc.DocumentCode)
 		w.WriteHeader(http.StatusOK)

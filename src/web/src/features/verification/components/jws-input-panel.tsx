@@ -64,7 +64,7 @@ export function JwsInputPanel({ isChecking, onSubmitJws }: JwsInputPanelProps) {
             <input
               id={fileInputId}
               type="file"
-              accept=".txt,.json,.jws,application/json,text/plain"
+              accept=".jws,.txt,.json,application/jose,application/json,text/plain"
               className="sr-only"
               onChange={(e) => {
                 void handleLoadTextFile(e.target.files?.[0]);

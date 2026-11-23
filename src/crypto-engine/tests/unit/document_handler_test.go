@@ -75,8 +75,8 @@ func TestDocumentHandler_DownloadJson_Success(t *testing.T) {
 	handler.HandleDownloadDocument(rec, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Header().Get("Content-Type"), "application/json")
-	assert.Contains(t, rec.Header().Get("Content-Disposition"), docCode+"_signed.json")
+	assert.Contains(t, rec.Header().Get("Content-Type"), "application/jose")
+	assert.Contains(t, rec.Header().Get("Content-Disposition"), docCode+".jws")
 	assert.Equal(t, jwsToken, rec.Body.String())
 }
 

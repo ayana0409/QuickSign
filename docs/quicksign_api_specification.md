@@ -824,7 +824,7 @@ Phản hồi không có nội dung body (Status 204).
 
 #### Response Thành Công (HTTP 200 OK)
 * **Tài liệu PDF:** `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="<original_name>_signed.pdf"`, `X-Document-Code: DOC-YYYY-XXXXXXXX`. Luồng nhị phân được đọc trực tiếp từ S3-compatible storage (Garage S3) theo `storage_path`.
-* **Tài liệu JSON (JWS):** `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="<document_code>_signed.json"`, trả về chuỗi JWS lưu trong `signature_value`.
+* **Tài liệu JSON (JWS):** `Content-Type: application/jose; charset=utf-8` (chuẩn RFC 7515 §9.2), `Content-Disposition: attachment; filename="<document_code>.jws"`, trả về chuỗi JWS Compact lưu trong `signature_value`.
 
 #### Mã Lỗi Thường Gặp
 * `UNAUTHORIZED` (401): Thiếu hoặc sai token xác thực.
