@@ -13,9 +13,10 @@ import (
 
 // RouterConfig contains dependencies for building the HTTP server router.
 type RouterConfig struct {
-	AuthMiddleware *AuthMiddleware
-	SignHandler    *SignHandler
-	VerifyHandler  *VerifyHandler
+	AuthMiddleware  *AuthMiddleware
+	SignHandler     *SignHandler
+	VerifyHandler   *VerifyHandler
+	DocumentHandler *DocumentHandler
 	// DevMode enables the Swagger UI at /swagger/ when true (APP_ENV=development).
 	DevMode bool
 }
@@ -34,6 +35,11 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	// Verification Endpoints
 	mux.HandleFunc("POST /api/v1/verify/file", cfg.AuthMiddleware.OptionalAuth(cfg.VerifyHandler.HandleVerifyFile))
 	mux.HandleFunc("GET /api/v1/verify/code/{documentCode}", cfg.VerifyHandler.HandleVerifyByCode)
+
+	// Signed Document Download Endpoint
+	if cfg.DocumentHandler != nil {
+		mux.HandleFunc("GET /api/v1/documents/{id}/download", cfg.AuthMiddleware.RequireAuth("", cfg.DocumentHandler.HandleDownloadDocument))
+	}
 
 	// Swagger UI — only available in development mode
 	if cfg.DevMode {

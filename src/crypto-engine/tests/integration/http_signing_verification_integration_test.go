@@ -79,6 +79,26 @@ func (r *inMemoryIntegrationRepo) GetSignedDocumentByCode(ctx context.Context, c
 	return nil, domain.ErrDocumentNotFound
 }
 
+func (r *inMemoryIntegrationRepo) GetSignedDocumentByID(ctx context.Context, id string) (*domain.SignedDocumentEntity, error) {
+	for _, doc := range r.docs {
+		if doc.ID == id {
+			return doc, nil
+		}
+	}
+	return nil, domain.ErrDocumentNotFound
+}
+
+func (r *inMemoryIntegrationRepo) UpdateDocumentStoragePath(ctx context.Context, docId, storagePath string) error {
+	for _, doc := range r.docs {
+		if doc.ID == docId {
+			pathCopy := storagePath
+			doc.StoragePath = &pathCopy
+			return nil
+		}
+	}
+	return domain.ErrDocumentNotFound
+}
+
 func (r *inMemoryIntegrationRepo) SaveVerificationLog(ctx context.Context, log *domain.VerificationLogEntity) error {
 	r.logs = append(r.logs, log)
 	return nil

@@ -51,6 +51,12 @@ type DocumentRepositoryPort interface {
 	// GetSignedDocumentByCode retrieves a signed document record using its unique document_code.
 	GetSignedDocumentByCode(ctx context.Context, code string) (*domain.SignedDocumentEntity, error)
 
+	// GetSignedDocumentByID retrieves a signed document record by its GUID.
+	GetSignedDocumentByID(ctx context.Context, id string) (*domain.SignedDocumentEntity, error)
+
+	// UpdateDocumentStoragePath records the S3 object key once background upload succeeds.
+	UpdateDocumentStoragePath(ctx context.Context, docId, storagePath string) error
+
 	// SaveVerificationLog appends an audit record to verification_logs.
 	SaveVerificationLog(ctx context.Context, log *domain.VerificationLogEntity) error
 
@@ -71,4 +77,13 @@ type AuthCachePort interface {
 
 	// CheckAndRecordVerifyRateLimit returns whether this verification attempt from the given IP is unique within the window.
 	CheckAndRecordVerifyRateLimit(ctx context.Context, docCode, ip string) (bool, error)
+}
+
+// DocumentStoragePort defines the outbound port for persisting and retrieving signed document binaries in S3.
+type DocumentStoragePort interface {
+	// SaveSignedDocument uploads signed document bytes and returns its object key.
+	SaveSignedDocument(ctx context.Context, userId, docCode string, content []byte) (string, error)
+
+	// ReadSignedDocument downloads signed document bytes from the given object key.
+	ReadSignedDocument(ctx context.Context, storagePath string) ([]byte, error)
 }

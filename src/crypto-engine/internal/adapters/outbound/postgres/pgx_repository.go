@@ -229,6 +229,62 @@ func (r *PgxDocumentRepository) GetSignedDocumentByCode(ctx context.Context, cod
 	return &doc, nil
 }
 
+// GetSignedDocumentByID queries a signed document record by its GUID.
+func (r *PgxDocumentRepository) GetSignedDocumentByID(ctx context.Context, id string) (*domain.SignedDocumentEntity, error) {
+	query := `
+		SELECT id, document_code, user_id, certificate_id, api_key_id,
+		       doc_type, document_name, original_hash, signed_hash,
+		       signature_value, storage_path, total_verify_count, unique_verify_count,
+		       tampered_alert_count, last_verified_at, created_at
+		FROM signed_documents
+		WHERE id = $1
+	`
+
+	var doc domain.SignedDocumentEntity
+	var rawDocType string
+	err := r.pool.QueryRow(ctx, query, id).Scan(
+		&doc.ID,
+		&doc.DocumentCode,
+		&doc.UserID,
+		&doc.CertificateID,
+		&doc.ApiKeyID,
+		&rawDocType,
+		&doc.DocumentName,
+		&doc.OriginalHash,
+		&doc.SignedHash,
+		&doc.SignatureValue,
+		&doc.StoragePath,
+		&doc.TotalVerifyCount,
+		&doc.UniqueVerifyCount,
+		&doc.TamperedAlertCount,
+		&doc.LastVerifiedAt,
+		&doc.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrDocumentNotFound
+		}
+		return nil, fmt.Errorf("failed to query signed document by ID: %w", err)
+	}
+
+	doc.DocType = domain.DocumentType(rawDocType)
+	return &doc, nil
+}
+
+// UpdateDocumentStoragePath updates storage_path after S3 upload completes asynchronously.
+func (r *PgxDocumentRepository) UpdateDocumentStoragePath(ctx context.Context, docId, storagePath string) error {
+	query := `
+		UPDATE signed_documents
+		SET storage_path = $1
+		WHERE id = $2
+	`
+	_, err := r.pool.Exec(ctx, query, storagePath, docId)
+	if err != nil {
+		return fmt.Errorf("failed to update storage_path for document '%s': %w", docId, err)
+	}
+	return nil
+}
+
 // SaveVerificationLog appends an audit record to verification_logs.
 func (r *PgxDocumentRepository) SaveVerificationLog(ctx context.Context, log *domain.VerificationLogEntity) error {
 	query := `

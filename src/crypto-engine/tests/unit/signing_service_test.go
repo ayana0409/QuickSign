@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,10 +21,11 @@ import (
 
 // MockDocumentRepository implements ports.DocumentRepositoryPort for unit testing.
 type MockDocumentRepository struct {
-	Certificates    map[string]*domain.CertificateEntity
-	SignedDocuments map[string]*domain.SignedDocumentEntity
+	mu               sync.RWMutex
+	Certificates     map[string]*domain.CertificateEntity
+	SignedDocuments  map[string]*domain.SignedDocumentEntity
 	VerificationLogs []*domain.VerificationLogEntity
-	ApiKeys         map[string]*domain.ApiKeyCacheItem
+	ApiKeys          map[string]*domain.ApiKeyCacheItem
 }
 
 func NewMockDocumentRepository() *MockDocumentRepository {
@@ -57,15 +59,43 @@ func (m *MockDocumentRepository) GetCertificateById(ctx context.Context, certId 
 }
 
 func (m *MockDocumentRepository) SaveSignedDocument(ctx context.Context, doc *domain.SignedDocumentEntity) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.SignedDocuments[doc.DocumentCode] = doc
 	return nil
 }
 
 func (m *MockDocumentRepository) GetSignedDocumentByCode(ctx context.Context, code string) (*domain.SignedDocumentEntity, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	if doc, ok := m.SignedDocuments[code]; ok {
 		return doc, nil
 	}
 	return nil, domain.ErrDocumentNotFound
+}
+
+func (m *MockDocumentRepository) GetSignedDocumentByID(ctx context.Context, id string) (*domain.SignedDocumentEntity, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, doc := range m.SignedDocuments {
+		if doc.ID == id {
+			return doc, nil
+		}
+	}
+	return nil, domain.ErrDocumentNotFound
+}
+
+func (m *MockDocumentRepository) UpdateDocumentStoragePath(ctx context.Context, docId, storagePath string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, doc := range m.SignedDocuments {
+		if doc.ID == docId {
+			pathCopy := storagePath
+			doc.StoragePath = &pathCopy
+			return nil
+		}
+	}
+	return domain.ErrDocumentNotFound
 }
 
 func (m *MockDocumentRepository) SaveVerificationLog(ctx context.Context, log *domain.VerificationLogEntity) error {
@@ -257,6 +287,87 @@ func TestHasPdfMagicHeader_AllowsOffsetWithin1024Bytes(t *testing.T) {
 	assert.True(t, domain.HasPdfMagicHeader([]byte("%PDF-1.7\n")))
 	assert.True(t, domain.HasPdfMagicHeader([]byte("\xEF\xBB\xBF  \n%PDF-1.5\n")))
 	assert.False(t, domain.HasPdfMagicHeader([]byte("<html>not a pdf</html>")))
+}
+
+type mockS3Storage struct {
+	mu      sync.RWMutex
+	objects map[string][]byte
+	readErr error
+}
+
+func newMockS3Storage() *mockS3Storage {
+	return &mockS3Storage{objects: make(map[string][]byte)}
+}
+
+func (s *mockS3Storage) SaveSignedDocument(_ context.Context, userId, docCode string, content []byte) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := "quicksign/signed/" + userId + "/" + docCode + ".pdf"
+	copied := make([]byte, len(content))
+	copy(copied, content)
+	s.objects[key] = copied
+	return key, nil
+}
+
+func (s *mockS3Storage) ReadSignedDocument(_ context.Context, storagePath string) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	data, ok := s.objects[storagePath]
+	if !ok {
+		return nil, domain.ErrDocumentNotFound
+	}
+	return data, nil
+}
+
+func TestSigningService_SignPdf_AsyncS3UploadUpdatesStoragePath(t *testing.T) {
+	certPEM, keyPEM := generateTestCertAndKey(t)
+	mockVault := newMockVaultKeyStore()
+	mockRepo := NewMockDocumentRepository()
+	mockStorage := newMockS3Storage()
+
+	const userId = "user-s3-async"
+	const certId = "cert-s3-001"
+	vaultPath := "quicksign/users/" + userId + "/keys/" + certId
+	_ = mockVault.StorePrivateKey(context.Background(), vaultPath, []byte(keyPEM))
+
+	mockRepo.Certificates[certId] = &domain.CertificateEntity{
+		ID:           certId,
+		UserID:       userId,
+		SubjectName:  "S3 Signer",
+		PublicKeyPEM: certPEM,
+		VaultKeyPath: vaultPath,
+		Status:       "ACTIVE",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	}
+
+	svc, err := services.NewSigningService(mockVault, mockRepo, &MockPdfCryptoPort{}, &MockJwsCryptoPort{}, "http://localhost")
+	require.NoError(t, err)
+	svc.EnableStorage(mockStorage, 1)
+
+	out, err := svc.SignPdf(context.Background(), domain.SignPdfInput{
+		FileContent:   []byte("%PDF-1.7\nbody\n"),
+		FileName:      "contract.pdf",
+		UserID:        userId,
+		CertificateID: certId,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, out)
+
+	// Drain background worker pool so async upload completes deterministically
+	svc.Close()
+
+	savedDoc, err := mockRepo.GetSignedDocumentByCode(context.Background(), out.DocumentCode)
+	require.NoError(t, err)
+	require.NotNil(t, savedDoc.StoragePath)
+	expectedKey := "quicksign/signed/" + userId + "/" + out.DocumentCode + ".pdf"
+	assert.Equal(t, expectedKey, *savedDoc.StoragePath)
+
+	storedBytes, err := mockStorage.ReadSignedDocument(context.Background(), expectedKey)
+	require.NoError(t, err)
+	assert.Equal(t, out.SignedBytes, storedBytes)
 }
 
 func TestSigningService_SignJson_Success(t *testing.T) {

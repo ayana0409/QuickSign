@@ -812,6 +812,28 @@ Phản hồi không có nội dung body (Status 204).
 
 ---
 
+### 8.5. Tải Lại Tài Liệu Đã Ký (Download Signed Document)
+* **URL:** `/api/v1/documents/{id}/download`
+* **Method:** `GET`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>` HOẶC `X-API-Key: qs_live_...`)
+
+#### Path Parameters
+| Tên Tham Số | Kiểu Dữ Liệu | Bắt Buộc? | Mô Tả |
+| :--- | :--- | :---: | :--- |
+| `id` | `string` (UUID) | **Required** | GUID của tài liệu đã ký cần tải lại |
+
+#### Response Thành Công (HTTP 200 OK)
+* **Tài liệu PDF:** `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="<original_name>_signed.pdf"`, `X-Document-Code: DOC-YYYY-XXXXXXXX`. Luồng nhị phân được đọc trực tiếp từ S3-compatible storage (Garage S3) theo `storage_path`.
+* **Tài liệu JSON (JWS):** `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="<document_code>_signed.json"`, trả về chuỗi JWS lưu trong `signature_value`.
+
+#### Mã Lỗi Thường Gặp
+* `UNAUTHORIZED` (401): Thiếu hoặc sai token xác thực.
+* `FORBIDDEN_ACCESS` (403): Tài liệu thuộc sở hữu của người dùng khác.
+* `DOCUMENT_NOT_FOUND` (404): Không tìm thấy tài liệu hoặc tệp PDF chưa có trong S3 storage.
+* `SERVICE_UNAVAILABLE` (503): Lỗi kết nối tới S3 storage khi đọc tệp.
+
+---
+
 ## 9. Phụ Lục: Bảng Tổng Hợp Mã Lỗi Toàn Hệ Thống
 
 Toàn bộ các mã lỗi `SCREAMING_SNAKE_CASE` được định nghĩa thống nhất tại [`docs/error_codes.md`](docs/error_codes.md):
