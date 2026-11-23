@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Application.Contracts.Services;
+using QuickSign.Domain.Shared.Certificates;
 
 namespace QuickSign.HttpApi.Controllers;
 
@@ -21,6 +22,17 @@ public sealed class AdminController : QuickSignControllerBase
     public Task<DashboardOverviewStatsDto> GetSystemOverviewStatsAsync(CancellationToken cancellationToken)
     {
         return _adminAppService.GetSystemOverviewStatsAsync(cancellationToken);
+    }
+
+    [HttpGet("certificates")]
+    public Task<AdminCertificateListResponseDto> GetCertificatesAsync(
+        [FromQuery] CertificateStatusType? status = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int skipCount = 0,
+        [FromQuery] int maxResultCount = 20,
+        CancellationToken cancellationToken = default)
+    {
+        return _adminAppService.GetCertificatesAsync(status, search, skipCount, maxResultCount, cancellationToken);
     }
 
     [HttpPut("certificates/{id:guid}/revoke")]

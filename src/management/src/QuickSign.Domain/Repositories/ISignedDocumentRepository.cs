@@ -12,6 +12,7 @@ public interface ISignedDocumentRepository
     Task<IReadOnlyList<SignedDocument>> GetListByUserIdAsync(string userId, int skipCount = 0, int maxResultCount = 20, CancellationToken cancellationToken = default);
     Task<int> GetCountByUserIdAsync(string userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VerificationLog>> GetVerificationLogsAsync(Guid signedDocumentId, int skipCount = 0, int maxResultCount = 50, CancellationToken cancellationToken = default);
+    Task<SystemDocumentStats> GetSystemStatsAsync(CancellationToken cancellationToken = default);
     Task InsertAsync(SignedDocument document, CancellationToken cancellationToken = default);
     Task InsertVerificationLogAsync(VerificationLog log, CancellationToken cancellationToken = default);
     void Update(SignedDocument document);

@@ -65,6 +65,22 @@ public sealed class EfCoreSignedDocumentRepository : ISignedDocumentRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<SystemDocumentStats> GetSystemStatsAsync(CancellationToken cancellationToken = default)
+    {
+        // Aggregate counters directly in SQL to avoid loading SignedDocuments rows into .NET memory.
+        var stats = await _dbContext.SignedDocuments
+            .AsNoTracking()
+            .GroupBy(_ => 1)
+            .Select(g => new SystemDocumentStats(
+                g.Count(),
+                g.Sum(x => x.TotalVerifyCount),
+                g.Sum(x => x.UniqueVerifyCount),
+                g.Sum(x => x.TamperedAlertCount)))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return stats ?? new SystemDocumentStats(0, 0, 0, 0);
+    }
+
     public async Task InsertAsync(SignedDocument document, CancellationToken cancellationToken = default)
     {
         await _dbContext.SignedDocuments.AddAsync(document, cancellationToken);

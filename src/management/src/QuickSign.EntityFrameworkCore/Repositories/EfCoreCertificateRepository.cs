@@ -45,6 +45,75 @@ public sealed class EfCoreCertificateRepository : ICertificateRepository
             .CountAsync(x => x.UserId == userId && x.Status == CertificateStatusType.Active, cancellationToken);
     }
 
+    public Task<int> CountAllActiveAsync(CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Certificates
+            .CountAsync(x => x.Status == CertificateStatusType.Active, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Certificate>> GetPagedListAsync(
+        CertificateStatusType? status = null,
+        string? search = null,
+        int skipCount = 0,
+        int maxResultCount = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ApplyAdminFilter(_dbContext.Certificates.AsNoTracking(), status, search);
+
+        return await query
+            .OrderByDescending(x => x.CreatedAt)
+            .Skip(skipCount)
+            .Take(maxResultCount)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<int> GetTotalCountAsync(
+        CertificateStatusType? status = null,
+        string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ApplyAdminFilter(_dbContext.Certificates.AsNoTracking(), status, search);
+        return query.CountAsync(cancellationToken);
+    }
+
+    private static IQueryable<Certificate> ApplyAdminFilter(
+        IQueryable<Certificate> query,
+        CertificateStatusType? status,
+        string? search)
+    {
+        if (status.HasValue)
+        {
+            query = query.Where(x => x.Status == status.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            var normalizedTerm = term.ToLowerInvariant();
+            if (Guid.TryParse(term, out var certGuid))
+            {
+                query = query.Where(x =>
+                    x.Id == certGuid ||
+                    x.SubjectName.ToLower().Contains(normalizedTerm) ||
+                    x.SerialNumber.ToLower().Contains(normalizedTerm) ||
+                    x.UserId.ToLower().Contains(normalizedTerm) ||
+                    (x.OwnerUserName != null && x.OwnerUserName.ToLower().Contains(normalizedTerm)) ||
+                    (x.OwnerEmail != null && x.OwnerEmail.ToLower().Contains(normalizedTerm)));
+            }
+            else
+            {
+                query = query.Where(x =>
+                    x.SubjectName.ToLower().Contains(normalizedTerm) ||
+                    x.SerialNumber.ToLower().Contains(normalizedTerm) ||
+                    x.UserId.ToLower().Contains(normalizedTerm) ||
+                    (x.OwnerUserName != null && x.OwnerUserName.ToLower().Contains(normalizedTerm)) ||
+                    (x.OwnerEmail != null && x.OwnerEmail.ToLower().Contains(normalizedTerm)));
+            }
+        }
+
+        return query;
+    }
+
     public async Task InsertAsync(Certificate certificate, CancellationToken cancellationToken = default)
     {
         await _dbContext.Certificates.AddAsync(certificate, cancellationToken);
