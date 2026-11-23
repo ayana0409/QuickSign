@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-23-S3-STORAGE-DOWNLOAD`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-23-s3-storage-and-document-download.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — tuyệt đối chưa viết code ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã hoàn thành & nghiệm thu; dùng sẵn bucket `app-assets`, không gọi `MakeBucket`)*
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/crypto-engine/` — Thêm `DocumentStoragePort` (`ports/outbound.go`), Adapter `s3_storage` dùng `minio-go/v7` tương thích ngược **Garage S3** (Path-Style + AWS SigV4), cấu hình biến môi trường `S3_*`, tích hợp upload PDF đã ký lên S3 khi ký và endpoint `GET /api/v1/documents/{id}/download`, bổ sung unit tests.
   - `src/web/` — Bổ sung `getAuthenticatedBlob` vào `goCryptoHttpClient.ts`, `downloadSignedDocument` vào `crypto.service.ts`, nút **Tải về** trên `/documents` (`documents-list.tsx`), nhãn i18n `vi`/`en`, và unit test Vitest.
@@ -117,13 +117,13 @@ sequenceDiagram
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Sau khi kế hoạch được duyệt, cập nhật trạng thái file plan sang `IN_PROGRESS`.
-- [ ] **Bước 1 (Go Config & Dependency):** Cài `github.com/minio/minio-go/v7`, cập nhật `config.go` và `.env.example` với các biến `S3_*` (tương thích Garage S3).
-- [ ] **Bước 2 (Go Ports, S3 Adapter & Postgres):** Thêm `DocumentStoragePort`, triển khai `s3_storage/s3_adapter.go` (Path-Style + SigV4), cập nhật `pgx_repository.go` (`GetSignedDocumentByID`, `UpdateDocumentStoragePath`).
-- [ ] **Bước 3 (Go Signing Worker & Download Handler):** Tích hợp background worker upload S3 vào `SigningService`, tạo `DocumentHandler` (`GET /api/v1/documents/{id}/download`), đăng ký route trong `router.go` và wire trong `cmd/server/main.go`.
-- [ ] **Bước 4 (Go Tests):** Cập nhật mocks, viết unit test cho `DocumentHandler` & `SigningService` S3 background upload, chạy `go vet ./...` & `go test -v -race ./...`.
-- [ ] **Bước 5 (`Next.js` Frontend & Tests):** Cập nhật `goCryptoHttpClient.ts`, `crypto.service.ts`, `locales/{vi,en}/dashboard.json`, `documents-list.tsx`, bổ sung Vitest trong `go-crypto-http-client.test.ts`, chạy `npm run typecheck`, `npm run test`, `npm run build`.
-- [ ] **Bước 6 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, kiểm tra sạch dead code & English comments, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/`, và cập nhật `walkthrough.md`.
+- [x] **Bước 0:** Sau khi kế hoạch được duyệt, cập nhật trạng thái file plan sang `IN_PROGRESS`.
+- [x] **Bước 1 (Go Config & Dependency):** Cài `github.com/minio/minio-go/v7`, cập nhật `config.go` và `.env.example` với các biến `S3_*` (tương thích Garage S3).
+- [x] **Bước 2 (Go Ports, S3 Adapter & Postgres):** Thêm `DocumentStoragePort`, triển khai `s3_storage/s3_adapter.go` (Path-Style + SigV4), cập nhật `pgx_repository.go` (`GetSignedDocumentByID`, `UpdateDocumentStoragePath`).
+- [x] **Bước 3 (Go Signing Worker & Download Handler):** Tích hợp background worker upload S3 vào `SigningService`, tạo `DocumentHandler` (`GET /api/v1/documents/{id}/download`), đăng ký route trong `router.go` và wire trong `cmd/server/main.go`.
+- [x] **Bước 4 (Go Tests):** Cập nhật mocks, viết unit test cho `DocumentHandler` & `SigningService` S3 background upload, chạy `go vet ./...` & `go test -v -race ./...`.
+- [x] **Bước 5 (`Next.js` Frontend & Tests):** Cập nhật `goCryptoHttpClient.ts`, `crypto.service.ts`, `locales/{vi,en}/dashboard.json`, `documents-list.tsx`, bổ sung Vitest trong `go-crypto-http-client.test.ts`, chạy `npm run typecheck`, `npm run test`, `npm run build`.
+- [x] **Bước 6 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, kiểm tra sạch dead code & English comments, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/`, và cập nhật `walkthrough.md`.
 
 ---
 
