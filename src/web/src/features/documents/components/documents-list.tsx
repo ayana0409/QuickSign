@@ -7,6 +7,7 @@ import {
   ArrowRight,
   CircleNotch,
   ClockCounterClockwise,
+  DownloadSimple,
   Files,
   WarningCircle,
 } from "@phosphor-icons/react";
@@ -15,6 +16,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import type { SignedDocumentDto } from "@/features/documents/types/document.types";
 import { mapErrorMessage } from "@/i18n/map-error-message";
 import { useTranslation } from "@/i18n/language-context";
+import { cryptoService } from "@/services/crypto.service";
 import { documentService } from "@/services/document.service";
 import { uiStyles } from "@/styles/ui.styles";
 
@@ -26,6 +28,8 @@ export function DocumentsList() {
   const [skipCount, setSkipCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<unknown>(null);
 
   const loadPage = useCallback(async (skip: number) => {
     setLoading(true);
@@ -46,6 +50,39 @@ export function DocumentsList() {
 
   const formatDate = (iso: string) =>
     new Date(iso).toLocaleDateString(locale === "vi" ? "vi-VN" : "en-US");
+
+  const canDownload = (doc: SignedDocumentDto) =>
+    doc.docType === 2 || Boolean(doc.storagePath);
+
+  const handleDownload = async (doc: SignedDocumentDto) => {
+    setDownloadError(null);
+    setDownloadingId(doc.id);
+    try {
+      const baseName =
+        doc.documentName.replace(/\.(pdf|json)$/i, "") || doc.documentCode;
+      const fallbackName =
+        doc.docType === 2
+          ? `${doc.documentCode}_signed.json`
+          : `${baseName}_signed.pdf`;
+
+      const res = await cryptoService.downloadSignedDocument(
+        doc.id,
+        fallbackName
+      );
+      const url = window.URL.createObjectURL(res.blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = res.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setDownloadError(err);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -72,6 +109,13 @@ export function DocumentsList() {
         <div className={uiStyles.alert.error} role="alert">
           <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
           <span>{mapErrorMessage(error, t.errors)}</span>
+        </div>
+      )}
+
+      {downloadError !== null && (
+        <div className={uiStyles.alert.error} role="alert">
+          <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+          <span>{mapErrorMessage(downloadError, t.errors)}</span>
         </div>
       )}
 
@@ -135,13 +179,30 @@ export function DocumentsList() {
                       </span>
                     </td>
                     <td className={uiStyles.table.td}>
-                      <Link
-                        href={`/documents/${encodeURIComponent(doc.id)}/verifications`}
-                        className={uiStyles.button.ghostPill}
-                      >
-                        <ClockCounterClockwise size={14} weight="light" />
-                        <span>{t.dashboard.documents.viewHistory}</span>
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canDownload(doc) && (
+                          <button
+                            type="button"
+                            disabled={downloadingId === doc.id}
+                            onClick={() => void handleDownload(doc)}
+                            className={uiStyles.button.ghostPill}
+                          >
+                            <DownloadSimple size={14} weight="light" />
+                            <span>
+                              {downloadingId === doc.id
+                                ? t.dashboard.documents.downloading
+                                : t.dashboard.documents.download}
+                            </span>
+                          </button>
+                        )}
+                        <Link
+                          href={`/documents/${encodeURIComponent(doc.id)}/verifications`}
+                          className={uiStyles.button.ghostPill}
+                        >
+                          <ClockCounterClockwise size={14} weight="light" />
+                          <span>{t.dashboard.documents.viewHistory}</span>
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -175,13 +236,30 @@ export function DocumentsList() {
                     <span>{formatDate(doc.createdAt)}</span>
                   </div>
 
-                  <Link
-                    href={`/documents/${encodeURIComponent(doc.id)}/verifications`}
-                    className={`${uiStyles.button.ghostPill} w-full`}
-                  >
-                    <ClockCounterClockwise size={15} weight="light" />
-                    <span>{t.dashboard.documents.viewHistory}</span>
-                  </Link>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    {canDownload(doc) && (
+                      <button
+                        type="button"
+                        disabled={downloadingId === doc.id}
+                        onClick={() => void handleDownload(doc)}
+                        className={`${uiStyles.button.ghostPill} w-full`}
+                      >
+                        <DownloadSimple size={15} weight="light" />
+                        <span>
+                          {downloadingId === doc.id
+                            ? t.dashboard.documents.downloading
+                            : t.dashboard.documents.download}
+                        </span>
+                      </button>
+                    )}
+                    <Link
+                      href={`/documents/${encodeURIComponent(doc.id)}/verifications`}
+                      className={`${uiStyles.button.ghostPill} w-full`}
+                    >
+                      <ClockCounterClockwise size={15} weight="light" />
+                      <span>{t.dashboard.documents.viewHistory}</span>
+                    </Link>
+                  </div>
                 </div>
               </DoubleBezelCard>
             ))}

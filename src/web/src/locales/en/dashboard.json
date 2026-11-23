@@ -188,6 +188,8 @@
       "actions": "Details"
     },
     "viewHistory": "Check history",
+    "download": "Download",
+    "downloading": "Downloading...",
     "prevPage": "Previous",
     "nextPage": "Next",
     "history": {

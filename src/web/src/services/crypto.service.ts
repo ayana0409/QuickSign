@@ -1,4 +1,7 @@
-import { goCryptoHttpClient } from "@/services/http/goCryptoHttpClient";
+import {
+  goCryptoHttpClient,
+  type BinaryDownloadResponse,
+} from "@/services/http/goCryptoHttpClient";
 import type { VerifyResult } from "@/features/verification/types/verification.types";
 import type {
   SignJsonInput,
@@ -62,6 +65,18 @@ export const cryptoService = {
     return goCryptoHttpClient.postAuthenticatedJson<SignJsonResponse>(
       "/sign/json",
       input,
+      { signal }
+    );
+  },
+
+  downloadSignedDocument(
+    documentId: string,
+    fallbackFileName: string,
+    signal?: AbortSignal
+  ): Promise<BinaryDownloadResponse> {
+    return goCryptoHttpClient.getAuthenticatedBlob(
+      `/documents/${encodeURIComponent(documentId)}/download`,
+      fallbackFileName,
       { signal }
     );
   },

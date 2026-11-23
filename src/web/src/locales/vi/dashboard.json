@@ -188,6 +188,8 @@
       "actions": "Chi tiết"
     },
     "viewHistory": "Lịch sử kiểm tra",
+    "download": "Tải về",
+    "downloading": "Đang tải...",
     "prevPage": "Trang trước",
     "nextPage": "Trang sau",
     "history": {

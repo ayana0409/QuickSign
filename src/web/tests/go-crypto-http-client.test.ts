@@ -85,4 +85,35 @@ describe("goCryptoHttpClient", () => {
     expect(res.fileName).toBe("contract_signed.pdf");
     expect(tokenMemory.getAccessToken()).toBe("fresh-jwt");
   });
+
+  it("downloads authenticated binary document via GET with Bearer header", async () => {
+    tokenMemory.setAccessToken("valid-jwt");
+    let capturedMethod = "";
+    let capturedAuth = "";
+
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedMethod = init?.method ?? "";
+      capturedAuth =
+        (init?.headers as Record<string, string> | undefined)?.Authorization ?? "";
+
+      return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "X-Document-Code": "DOC-2026-DL000001",
+          "Content-Disposition": 'attachment; filename="report_signed.pdf"',
+        },
+      });
+    }) as typeof fetch;
+
+    const res = await goCryptoHttpClient.getAuthenticatedBlob(
+      "/documents/doc-1/download",
+      "fallback.pdf"
+    );
+
+    expect(capturedMethod).toBe("GET");
+    expect(capturedAuth).toBe("Bearer valid-jwt");
+    expect(res.documentCode).toBe("DOC-2026-DL000001");
+    expect(res.fileName).toBe("report_signed.pdf");
+  });
 });

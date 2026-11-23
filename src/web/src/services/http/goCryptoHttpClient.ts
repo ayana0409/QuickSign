@@ -107,9 +107,9 @@ async function requestPublic<T>(
 }
 
 async function requestAuthenticated(
-  method: "POST",
+  method: "GET" | "POST",
   path: string,
-  body: FormData | string,
+  body: FormData | string | undefined,
   contentType: string | undefined,
   options: GoRequestOptions = {}
 ): Promise<Response> {
@@ -187,6 +187,27 @@ export const goCryptoHttpClient = {
       "POST",
       path,
       formData,
+      undefined,
+      options
+    );
+    const blob = await res.blob();
+    const documentCode = res.headers.get("X-Document-Code") ?? "";
+    const fileName =
+      parseContentDispositionFileName(res.headers.get("Content-Disposition")) ??
+      fallbackFileName;
+
+    return { blob, documentCode, fileName };
+  },
+
+  getAuthenticatedBlob: async (
+    path: string,
+    fallbackFileName: string,
+    options?: GoRequestOptions
+  ): Promise<BinaryDownloadResponse> => {
+    const res = await requestAuthenticated(
+      "GET",
+      path,
+      undefined,
       undefined,
       options
     );
