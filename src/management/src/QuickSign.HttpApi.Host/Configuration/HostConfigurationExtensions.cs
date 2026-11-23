@@ -145,6 +145,8 @@ public static class HostConfigurationExtensions
         {
             options.Authority = normalizedAuthority;
             options.RequireHttpsMetadata = false;
+            // Preserve raw JWT claim names ("role", "sub", "preferred_username") instead of remapping to WS-Fed URIs
+            options.MapInboundClaims = false;
             options.BackchannelHttpHandler = new HttpClientHandler
             {
                 ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
