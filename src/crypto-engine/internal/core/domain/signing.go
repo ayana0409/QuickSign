@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"time"
@@ -34,13 +35,25 @@ type SignPdfInput struct {
 	Location      string
 }
 
+// HasPdfMagicHeader checks whether the '%PDF-' header appears within the first 1024 bytes
+// per ISO 32000-1, accommodating files with leading UTF-8 BOM or whitespace.
+func HasPdfMagicHeader(data []byte) bool {
+	if len(data) < 5 {
+		return false
+	}
+	limit := len(data)
+	if limit > 1024 {
+		limit = 1024
+	}
+	return bytes.Contains(data[:limit], []byte("%PDF-"))
+}
+
 // Validate checks that the PDF signing input satisfies invariants.
 func (i *SignPdfInput) Validate() error {
 	if len(i.FileContent) == 0 {
 		return ErrEmptyFileContent
 	}
-	// Check PDF magic header '%PDF-'
-	if len(i.FileContent) < 5 || string(i.FileContent[:5]) != "%PDF-" {
+	if !HasPdfMagicHeader(i.FileContent) {
 		return ErrInvalidPdfFormat
 	}
 	if strings.TrimSpace(i.UserID) == "" {

@@ -253,6 +253,12 @@ func TestSigningService_SignPdf_RevokedCert_ReturnsError(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrCertRevoked)
 }
 
+func TestHasPdfMagicHeader_AllowsOffsetWithin1024Bytes(t *testing.T) {
+	assert.True(t, domain.HasPdfMagicHeader([]byte("%PDF-1.7\n")))
+	assert.True(t, domain.HasPdfMagicHeader([]byte("\xEF\xBB\xBF  \n%PDF-1.5\n")))
+	assert.False(t, domain.HasPdfMagicHeader([]byte("<html>not a pdf</html>")))
+}
+
 func TestSigningService_SignJson_Success(t *testing.T) {
 	certPEM, keyPEM := generateTestCertAndKey(t)
 	mockVault := newMockVaultKeyStore()

@@ -59,7 +59,7 @@ func (s *VerificationService) VerifyFile(ctx context.Context, input domain.Verif
 	}
 
 	// Detect if input is PDF or JWS
-	isPdf := len(input.FileBytes) >= 5 && string(input.FileBytes[:5]) == "%PDF-"
+	isPdf := domain.HasPdfMagicHeader(input.FileBytes)
 
 	if isPdf {
 		return s.verifyPdf(ctx, input, method)

@@ -63,3 +63,25 @@ func TestPadesPdfAdapter_VerifyInvalidPdf(t *testing.T) {
 	_, err := adapter.VerifyPdfPades([]byte("not a valid pdf"))
 	assert.Error(t, err)
 }
+
+func TestPadesPdfAdapter_SignPdfWithLeadingNewline(t *testing.T) {
+	pdfWithLeadingNewline := append([]byte("\n"), fixtures.SamplePDF...)
+
+	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(2027),
+		Subject:      pkix.Name{CommonName: "QuickSign Offset Test"},
+		NotBefore:    time.Now().Add(-1 * time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+	}
+	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, &privKey.PublicKey, privKey)
+	require.NoError(t, err)
+
+	adapter := pdf_pades.NewPadesPdfAdapter()
+	signedPdf, _, err := adapter.SignPdfPades(pdfWithLeadingNewline, privKey, certDER, "DOC-2026-OFFSET01", "http://localhost/verify/DOC-2026-OFFSET01", "Test", "VN")
+	require.NoError(t, err)
+	assert.NotEmpty(t, signedPdf)
+}

@@ -47,7 +47,7 @@ func (a *PadesPdfAdapter) SignPdfPades(
 		return nil, "", fmt.Errorf("private key does not implement crypto.Signer interface (type: %T)", privKey)
 	}
 
-	doc, err := pdfsign.Open(bytes.NewReader(pdfBytes), int64(len(pdfBytes)))
+	doc, err := openPdfWithHeaderOffsetFallback(pdfBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to parse PDF document structure: %w", err)
 	}
@@ -102,7 +102,7 @@ func (a *PadesPdfAdapter) VerifyPdfPades(pdfBytes []byte) (*domain.PdfSignatureD
 		return nil, domain.ErrEmptyVerifyPayload
 	}
 
-	doc, err := pdfsign.Open(bytes.NewReader(pdfBytes), int64(len(pdfBytes)))
+	doc, err := openPdfWithHeaderOffsetFallback(pdfBytes)
 	if err != nil {
 		return nil, fmt.Errorf("invalid PDF structure: %w", err)
 	}
@@ -141,4 +141,26 @@ func (a *PadesPdfAdapter) VerifyPdfPades(pdfBytes []byte) (*domain.PdfSignatureD
 	foundSig.ContentDigest = hash[:]
 
 	return foundSig, nil
+}
+
+// openPdfWithHeaderOffsetFallback opens a PDF byte slice and falls back to trimming leading
+// bytes (such as UTF-8 BOM or accidental leading newlines) before '%PDF-' within the first 1024 bytes.
+func openPdfWithHeaderOffsetFallback(pdfBytes []byte) (*pdfsign.Document, error) {
+	doc, err := pdfsign.Open(bytes.NewReader(pdfBytes), int64(len(pdfBytes)))
+	if err == nil {
+		return doc, nil
+	}
+
+	limit := len(pdfBytes)
+	if limit > 1024 {
+		limit = 1024
+	}
+	if idx := bytes.Index(pdfBytes[:limit], []byte("%PDF-")); idx > 0 {
+		trimmed := pdfBytes[idx:]
+		if retryDoc, retryErr := pdfsign.Open(bytes.NewReader(trimmed), int64(len(trimmed))); retryErr == nil {
+			return retryDoc, nil
+		}
+	}
+
+	return nil, err
 }
