@@ -116,6 +116,16 @@ export const uiStyles = {
       "flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors duration-200",
     itemActive: "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/25",
     itemInactive: "text-zinc-400 hover:bg-white/[0.04] hover:text-white",
+    adminItemActive: "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30",
+    adminBadge:
+      "inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300 ring-1 ring-amber-500/30",
+  },
+  filter: {
+    pillBase:
+      "inline-flex min-h-[44px] items-center justify-center rounded-full px-4 py-2 text-xs font-medium transition-colors duration-200 cursor-pointer",
+    pillActive: "bg-white text-zinc-950",
+    pillInactive:
+      "bg-white/[0.03] text-zinc-400 ring-1 ring-white/[0.08] hover:bg-white/[0.06] hover:text-white",
   },
   table: {
     wrapper: "hidden md:block overflow-x-auto rounded-2xl ring-1 ring-white/[0.08] bg-[#0B0C10]",

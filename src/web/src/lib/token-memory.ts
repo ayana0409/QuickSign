@@ -91,13 +91,24 @@ export function decodeJwtUser(token: string | null): DecodedJwtUser | null {
 
     const rawRole =
       claims.role ??
-      claims["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"];
+      claims.roles ??
+      claims["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"] ??
+      (typeof claims.realm_access === "object" && claims.realm_access !== null
+        ? (claims.realm_access as Record<string, unknown>).roles
+        : undefined);
 
     let roles: string[] = [];
     if (Array.isArray(rawRole)) {
-      roles = rawRole.filter((r): r is string => typeof r === "string");
+      roles = rawRole
+        .filter((r): r is string => typeof r === "string")
+        .flatMap((r) => r.split(","))
+        .map((r) => r.trim())
+        .filter(Boolean);
     } else if (typeof rawRole === "string" && rawRole.trim() !== "") {
-      roles = [rawRole.trim()];
+      roles = rawRole
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean);
     }
 
     const isAdmin = roles.some((r) => {

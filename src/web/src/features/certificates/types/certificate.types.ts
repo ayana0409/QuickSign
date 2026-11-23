@@ -4,6 +4,8 @@ export type CertificateStatusType = 1 | 2 | 3; // 1 = Active, 2 = Expired, 3 = R
 export interface CertificateResponseDto {
   id: string;
   userId: string;
+  ownerUserName?: string | null;
+  ownerEmail?: string | null;
   subjectName: string;
   serialNumber: string;
   algorithm: KeyAlgorithmType;

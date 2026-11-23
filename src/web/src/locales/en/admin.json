@@ -1,0 +1,108 @@
+{
+  "nav": {
+    "sectionTitle": "Administration",
+    "badge": "ADMIN",
+    "statistics": "Platform Statistics",
+    "certificates": "Certificate Control",
+    "backToDashboard": "Personal Dashboard",
+    "verifyPublic": "Public Verification"
+  },
+  "accessDenied": {
+    "badge": "403 • ACCESS DENIED",
+    "title": "You do not have permission to view this area",
+    "description": "The administration portal is restricted to platform administrators. Please return to your personal workspace.",
+    "backButton": "Back to Overview"
+  },
+  "statistics": {
+    "eyebrow": "PLATFORM MONITORING",
+    "title": "System-Wide Statistics",
+    "subtitle": "Aggregated signing activity, verification traffic, and integrity alerts across all accounts.",
+    "refresh": "Refresh metrics",
+    "refreshing": "Refreshing...",
+    "lastUpdated": "Updated at {time}",
+    "kpis": {
+      "totalSigned": "Total Signed Documents",
+      "totalVerifications": "Total Verifications",
+      "uniqueVerifications": "Unique Verifications",
+      "tamperedAlerts": "Tampered Alerts"
+    },
+    "trust": {
+      "title": "Verification Trust Indicators",
+      "uniqueRateLabel": "Unique IP verification ratio",
+      "tamperedRateLabel": "Detected tampering ratio",
+      "noAlertsHint": "No tampering attempts have been detected across recent verification requests.",
+      "hasAlertsHint": "Tampering alerts have been recorded. Review and revoke affected certificates if needed."
+    },
+    "infrastructure": {
+      "title": "Active Platform Resources",
+      "activeCerts": "Active Digital Certificates",
+      "activeApiKeys": "Active Integration API Keys",
+      "manageCerts": "Open Certificate Control"
+    }
+  },
+  "certificates": {
+    "eyebrow": "CERTIFICATE GOVERNANCE",
+    "title": "Emergency Certificate Control",
+    "subtitle": "Inspect certificates across the platform and revoke compromised keys immediately.",
+    "quickLookup": {
+      "title": "Quick Revoke by Certificate ID",
+      "description": "Enter or paste a certificate UUID to inspect its details and trigger an emergency revocation.",
+      "placeholder": "e.g. e4b5a3f2-1234-4a6b-9c8d-112233445566",
+      "button": "Inspect & revoke",
+      "searching": "Looking up...",
+      "invalidUuid": "Please enter a valid certificate UUID.",
+      "alreadyRevoked": "This certificate has already been revoked."
+    },
+    "filters": {
+      "searchPlaceholder": "Search by subject, username, email, serial number, or user ID...",
+      "searchButton": "Search",
+      "clearSearch": "Clear",
+      "all": "All",
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "summary": "Showing {from}–{to} of {total} certificates",
+    "emptyTitle": "No matching certificates found",
+    "emptyDesc": "Try adjusting the status filter or search keyword.",
+    "columns": {
+      "owner": "Subject & Owner",
+      "status": "Status",
+      "algorithm": "Algorithm",
+      "validity": "Validity",
+      "actions": "Actions"
+    },
+    "fields": {
+      "userId": "User ID",
+      "certId": "Certificate ID",
+      "createdAt": "Issued",
+      "expiresAt": "Expires",
+      "revokedAt": "Revoked at",
+      "invalidatedFrom": "Invalidated from",
+      "revokedReason": "Revocation reason",
+      "detailsToggle": "Technical details",
+      "serial": "Serial number",
+      "publicKey": "Public key",
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "revokeAction": "Emergency revoke",
+    "revokeSuccess": "Certificate revoked successfully and invalidated across the platform.",
+    "prevPage": "Previous",
+    "nextPage": "Next",
+    "revokeModal": {
+      "title": "Confirm Emergency Revocation",
+      "warning": "Documents signed before the invalidation timestamp remain valid under Long-Term Validation; any signature after this timestamp is rejected.",
+      "targetOwner": "Subject",
+      "targetUserId": "User ID",
+      "targetSerial": "Serial number",
+      "dateLabel": "Invalidated from timestamp",
+      "reasonLabel": "Revocation reason (required for audit log)",
+      "reasonPlaceholder": "e.g. Suspected key compromise or urgent owner request",
+      "reasonRequired": "Please enter a revocation reason of at least 5 characters.",
+      "submit": "Confirm emergency revoke",
+      "submitting": "Revoking...",
+      "cancel": "Cancel"
+    }
+  }
+}

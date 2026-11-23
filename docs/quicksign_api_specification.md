@@ -597,7 +597,30 @@ Toàn bộ các endpoint trong nhóm này bắt buộc người dùng phải có
 
 ---
 
-### 7.2. Thu Hồi Khẩn Cấp Bất Kỳ Chứng Thư Nào (Admin Revoke)
+### 7.2. Danh Sách Chứng Thư Toàn Hệ Thống (Admin List Certificates)
+* **URL:** `/api/v1/admin/certificates`
+* **Method:** `GET`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`, Role: `Admin` / `admin` / `sso-admin`)
+
+#### Query Parameters
+| Tên Tham Số | Kiểu Dữ Liệu | Bắt Buộc? | Mặc Định | Mô Tả |
+| :--- | :--- | :---: | :---: | :--- |
+| `status` | `integer?` (Enum) | *Optional* | `null` | Lọc theo trạng thái (`1` = Active, `2` = Expired, `3` = Revoked) |
+| `search` | `string?` | *Optional* | `null` | Tìm theo GUID chứng thư, `subjectName`, `serialNumber`, hoặc `userId` |
+| `skipCount` | `integer` | *Optional* | `0` | Vị trí bắt đầu phân trang |
+| `maxResultCount` | `integer` | *Optional* | `20` | Số lượng phần tử mỗi trang (tối đa `100`) |
+
+#### Response Thành Công (HTTP 200 OK)
+```json
+{
+  "items": [],
+  "totalCount": 0
+}
+```
+
+---
+
+### 7.3. Thu Hồi Khẩn Cấp Bất Kỳ Chứng Thư Nào (Admin Revoke)
 * **URL:** `/api/v1/admin/certificates/{id}/revoke`
 * **Method:** `PUT`
 * **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`, Role: `Admin`)

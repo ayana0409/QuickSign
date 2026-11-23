@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-23-WEB-PHASE3-STEP4-ADMIN`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-23-web-phase3-step4-admin.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — tuyệt đối chưa viết code ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã hoàn thành & nghiệm thu)*
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Hoàn thiện `AdminAppService` (truy vấn thống kê SQL tổng hợp thật toàn sàn thay vì DTO rỗng), bổ sung `GET /api/v1/admin/certificates` (phân trang, lọc trạng thái, tìm kiếm), đồng bộ hóa thuộc tính `IsAdmin` trên `ICurrentUserService` cho cả `Admin` / `admin` / `sso-admin`, và bổ sung unit tests `AdminAppServiceTests`.
   - `src/web/` — Xây dựng trọn vẹn phân hệ `(admin)` (`(admin)/layout.tsx` với Admin Guard, `/admin/statistics`, `/admin/certificates`), bổ sung mục chuyển hướng Quản trị trên `(dashboard)/layout.tsx` (ẩn với user thường), tạo `admin.service.ts`, từ điển `locales/{vi,en}/admin.json`, preset Tailwind tập trung trong `ui.styles.ts`, và Vitest unit tests.
@@ -143,15 +143,15 @@ flowchart TD
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Sau khi kế hoạch được duyệt, cập nhật trạng thái file plan tại `docs/plans/active/2026-11-23-web-phase3-step4-admin.md` từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS`.
-- [ ] **Bước 1 (`.NET` Domain & EF Core):** Tạo `SystemDocumentStats`, mở rộng `ISignedDocumentRepository`, `ICertificateRepository`, `IApiKeyRepository` và triển khai trong `EfCore*Repository` với `.AsNoTracking()` & SQL Aggregate.
-- [ ] **Bước 2 (`.NET` Identity, Application & HttpApi):** Thêm `IsAdmin` vào `ICurrentUserService`/`CurrentUserService`, tạo `AdminCertificateListResponseDto`, hoàn thiện `AdminAppService`, đồng bộ `CertificateAppService` và thêm `[HttpGet("certificates")]` vào `AdminController`.
-- [ ] **Bước 3 (`.NET` Tests & Build):** Viết `AdminAppServiceTests` và chạy `dotnet build -c Release` (0 warnings/errors) & `dotnet test`.
-- [ ] **Bước 4 (`Next.js` Services, i18n & Styles):** Tạo `admin.types.ts`, `admin-certificate-query.ts`, `admin.service.ts`, `locales/{vi,en}/admin.json`, cập nhật `i18n/types.ts`, `language-context.tsx` và `ui.styles.ts`.
-- [ ] **Bước 5 (`Next.js` Layouts & Admin Guard):** Cập nhật `(dashboard)/layout.tsx` (hiện khối Quản trị cho `user.isAdmin`) và tạo `(admin)/layout.tsx` với Auth + Role Guard (`403` view).
-- [ ] **Bước 6 (`Next.js` Admin Pages):** Triển khai `AdminStatisticsView` + `/admin/statistics` và `AdminCertificatesManager` + `/admin/certificates`.
-- [ ] **Bước 7 (`Next.js` Unit Tests & Docs):** Viết Vitest (`admin-certificate-query.test.ts`, `admin-service.test.ts`) và cập nhật `docs/quicksign_api_specification.md`.
-- [ ] **Bước 8 (Pre-Handover Verification):** Chạy đầy đủ kiểm thử `.NET` (`dotnet build -c Release`, `dotnet test`) và `Next.js` (`npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`), kiểm tra sạch dead code & English comments, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/`, và cập nhật `walkthrough.md`.
+- [x] **Bước 0:** Sau khi kế hoạch được duyệt, cập nhật trạng thái file plan tại `docs/plans/active/2026-11-23-web-phase3-step4-admin.md` từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS`.
+- [x] **Bước 1 (`.NET` Domain & EF Core):** Tạo `SystemDocumentStats`, mở rộng `ISignedDocumentRepository`, `ICertificateRepository`, `IApiKeyRepository` và triển khai trong `EfCore*Repository` với `.AsNoTracking()` & SQL Aggregate.
+- [x] **Bước 2 (`.NET` Identity, Application & HttpApi):** Thêm `IsAdmin` vào `ICurrentUserService`/`CurrentUserService`, tạo `AdminCertificateListResponseDto`, hoàn thiện `AdminAppService`, đồng bộ `CertificateAppService` và thêm `[HttpGet("certificates")]` vào `AdminController`.
+- [x] **Bước 3 (`.NET` Tests & Build):** Viết `AdminAppServiceTests` và chạy `dotnet build -c Release` (0 warnings/errors) & `dotnet test`.
+- [x] **Bước 4 (`Next.js` Services, i18n & Styles):** Tạo `admin.types.ts`, `admin-certificate-query.ts`, `admin.service.ts`, `locales/{vi,en}/admin.json`, cập nhật `i18n/types.ts`, `language-context.tsx` và `ui.styles.ts`.
+- [x] **Bước 5 (`Next.js` Layouts & Admin Guard):** Cập nhật `(dashboard)/layout.tsx` (hiện khối Quản trị cho `user.isAdmin`) và tạo `(admin)/layout.tsx` với Auth + Role Guard (`403` view).
+- [x] **Bước 6 (`Next.js` Admin Pages):** Triển khai `AdminStatisticsView` + `/admin/statistics` và `AdminCertificatesManager` + `/admin/certificates`.
+- [x] **Bước 7 (`Next.js` Unit Tests & Docs):** Viết Vitest (`admin-certificate-query.test.ts`, `admin-service.test.ts`) và cập nhật `docs/quicksign_api_specification.md`.
+- [x] **Bước 8 (Pre-Handover Verification):** Chạy đầy đủ kiểm thử `.NET` (`dotnet build -c Release`, `dotnet test`) và `Next.js` (`npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`), kiểm tra sạch dead code & English comments, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/`, và cập nhật `walkthrough.md`.
 
 ---
 

@@ -1,0 +1,108 @@
+{
+  "nav": {
+    "sectionTitle": "Quản trị hệ thống",
+    "badge": "QUẢN TRỊ",
+    "statistics": "Thống kê toàn sàn",
+    "certificates": "Quản lý chữ ký",
+    "backToDashboard": "Bảng điều khiển cá nhân",
+    "verifyPublic": "Kiểm tra công khai"
+  },
+  "accessDenied": {
+    "badge": "403 • KHÔNG ĐỦ QUYỀN",
+    "title": "Bạn không có quyền truy cập khu vực này",
+    "description": "Khu vực quản trị chỉ dành cho tài khoản quản trị viên hệ thống. Vui lòng quay lại bảng điều khiển cá nhân của bạn.",
+    "backButton": "Quay về Tổng quan"
+  },
+  "statistics": {
+    "eyebrow": "GIÁM SÁT NỀN TẢNG",
+    "title": "Thống kê toàn hệ thống",
+    "subtitle": "Tổng hợp số liệu ký số, lượt kiểm tra và trạng thái an toàn trên toàn bộ người dùng.",
+    "refresh": "Làm mới số liệu",
+    "refreshing": "Đang cập nhật...",
+    "lastUpdated": "Cập nhật lúc {time}",
+    "kpis": {
+      "totalSigned": "Tổng văn bản đã ký",
+      "totalVerifications": "Tổng lượt kiểm tra",
+      "uniqueVerifications": "Lượt kiểm tra duy nhất",
+      "tamperedAlerts": "Cảnh báo chỉnh sửa"
+    },
+    "trust": {
+      "title": "Chỉ số tin cậy xác thực",
+      "uniqueRateLabel": "Tỷ lệ kiểm tra từ nguồn duy nhất",
+      "tamperedRateLabel": "Tỷ lệ phát hiện văn bản bị sửa đổi",
+      "noAlertsHint": "Chưa phát hiện dấu hiệu giả mạo trên các lượt kiểm tra gần đây.",
+      "hasAlertsHint": "Đã ghi nhận cảnh báo chỉnh sửa. Vui lòng rà soát và thu hồi chữ ký liên quan nếu cần."
+    },
+    "infrastructure": {
+      "title": "Tài nguyên đang vận hành",
+      "activeCerts": "Chứng thư số đang hoạt động",
+      "activeApiKeys": "Khóa kết nối đang bật",
+      "manageCerts": "Đi tới Quản lý chữ ký"
+    }
+  },
+  "certificates": {
+    "eyebrow": "AN NINH CHỮ KÝ",
+    "title": "Quản lý & thu hồi khẩn cấp",
+    "subtitle": "Tra cứu chứng thư trên toàn hệ thống và vô hiệu hóa ngay khi phát hiện sự cố bảo mật.",
+    "quickLookup": {
+      "title": "Thu hồi nhanh theo mã chứng thư",
+      "description": "Nhập hoặc dán mã định danh chứng thư (GUID) để kiểm tra thông tin và thu hồi tức thì.",
+      "placeholder": "Ví dụ: e4b5a3f2-1234-4a6b-9c8d-112233445566",
+      "button": "Kiểm tra & thu hồi",
+      "searching": "Đang tra cứu...",
+      "invalidUuid": "Mã chứng thư chưa đúng định dạng GUID.",
+      "alreadyRevoked": "Chứng thư này đã được thu hồi trước đó."
+    },
+    "filters": {
+      "searchPlaceholder": "Tìm theo chủ thể, username, email, số sê-ri hoặc mã người dùng...",
+      "searchButton": "Tìm kiếm",
+      "clearSearch": "Xóa lọc",
+      "all": "Tất cả",
+      "active": "Đang hoạt động",
+      "expired": "Đã hết hạn",
+      "revoked": "Đã thu hồi"
+    },
+    "summary": "Hiển thị {from}–{to} trên tổng số {total} chứng thư",
+    "emptyTitle": "Không tìm thấy chứng thư phù hợp",
+    "emptyDesc": "Hãy thử thay đổi bộ lọc trạng thái hoặc từ khóa tìm kiếm.",
+    "columns": {
+      "owner": "Chủ sở hữu & Người dùng",
+      "status": "Trạng thái",
+      "algorithm": "Chuẩn bảo mật",
+      "validity": "Hiệu lực",
+      "actions": "Thao tác"
+    },
+    "fields": {
+      "userId": "Mã người dùng",
+      "certId": "Mã chứng thư",
+      "createdAt": "Ngày cấp",
+      "expiresAt": "Hết hạn",
+      "revokedAt": "Thu hồi lúc",
+      "invalidatedFrom": "Mất hiệu lực từ",
+      "revokedReason": "Lý do thu hồi",
+      "detailsToggle": "Chi tiết kỹ thuật",
+      "serial": "Số sê-ri",
+      "publicKey": "Khóa công khai",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép"
+    },
+    "revokeAction": "Thu hồi khẩn cấp",
+    "revokeSuccess": "Đã thu hồi chứng thư thành công và cập nhật trạng thái trên toàn hệ thống.",
+    "prevPage": "Trang trước",
+    "nextPage": "Trang sau",
+    "revokeModal": {
+      "title": "Xác nhận thu hồi khẩn cấp",
+      "warning": "Các văn bản ký trước mốc mất hiệu lực vẫn giữ nguyên giá trị pháp lý; chữ ký mới hoặc ký sau mốc này sẽ bị từ chối.",
+      "targetOwner": "Chủ sở hữu",
+      "targetUserId": "Mã người dùng",
+      "targetSerial": "Số sê-ri",
+      "dateLabel": "Mất hiệu lực từ thời điểm",
+      "reasonLabel": "Lý do thu hồi (bắt buộc cho nhật ký kiểm toán)",
+      "reasonPlaceholder": "Ví dụ: Nghi ngờ lộ khóa hoặc yêu cầu khẩn cấp từ chủ tài khoản",
+      "reasonRequired": "Vui lòng nhập lý do thu hồi tối thiểu 5 ký tự.",
+      "submit": "Xác nhận thu hồi ngay",
+      "submitting": "Đang thu hồi...",
+      "cancel": "Hủy bỏ"
+    }
+  }
+}

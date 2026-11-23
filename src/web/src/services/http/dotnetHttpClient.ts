@@ -52,6 +52,7 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
 
 interface RequestOptions {
   skipAuth?: boolean;
+  signal?: AbortSignal;
   _isRetry?: boolean;
 }
 
@@ -98,8 +99,12 @@ async function request<T>(
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       cache: "no-store",
+      signal: options.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
     throw new ApiClientError({
       errorCode: "NETWORK_ERROR",
       httpStatus: 0,

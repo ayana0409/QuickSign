@@ -53,6 +53,23 @@ describe("tokenMemory & decodeJwtUser", () => {
     expect(decoded?.isAdmin).toBe(true);
   });
 
+  it("decodes comma-separated role strings and plural roles claims", () => {
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const csvToken = makeJwt({
+      sub: "user-csv",
+      role: "User, admin",
+      exp: futureExp,
+    });
+    expect(decodeJwtUser(csvToken)?.isAdmin).toBe(true);
+
+    const pluralToken = makeJwt({
+      sub: "user-plural",
+      roles: ["sso-admin"],
+      exp: futureExp,
+    });
+    expect(decodeJwtUser(pluralToken)?.isAdmin).toBe(true);
+  });
+
   it("detects expired JWT tokens", () => {
     const pastExp = Math.floor(Date.now() / 1000) - 60;
     const token = makeJwt({ sub: "user-789", exp: pastExp });
