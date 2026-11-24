@@ -143,4 +143,121 @@ public class CertificateTests
         // Assert
         cert.Status.Should().Be(CertificateStatusType.Expired);
     }
+
+    [Fact]
+    public void Constructor_WithNeverExpiresAndIsDefault_ShouldSetSentinelExpiryAndFlags()
+    {
+        // Arrange & Act
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Default Never Expires, C=VN",
+            serialNumber: "SN-NEVER-01",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nRSA_SAMPLE\n-----END PUBLIC KEY-----",
+            vaultKeyPath: "secret/data/users/test/keys/cert-never",
+            expiresAt: DateTimeOffset.UtcNow.AddDays(1),
+            neverExpires: true,
+            isDefault: true
+        );
+
+        // Assert
+        cert.NeverExpires.Should().BeTrue();
+        cert.IsDefault.Should().BeTrue();
+        cert.ExpiresAt.Should().Be(CertificateConsts.NeverExpiresUtc);
+    }
+
+    [Fact]
+    public void Constructor_WithIsDefaultTrueAndNeverExpiresFalse_ShouldThrowCertDefaultMustNotExpire()
+    {
+        // Act
+        var act = () => new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Expiring Default, C=VN",
+            serialNumber: "SN-EXP-DEF-01",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nRSA_SAMPLE\n-----END PUBLIC KEY-----",
+            vaultKeyPath: "secret/data/users/test/keys/cert-exp-def",
+            expiresAt: DateTimeOffset.UtcNow.AddDays(30),
+            neverExpires: false,
+            isDefault: true
+        );
+
+        // Assert
+        act.Should().Throw<BusinessException>()
+            .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.CertDefaultMustNotExpire);
+    }
+
+    [Fact]
+    public void MarkAsDefault_WhenExpiringCertificate_ShouldThrowCertDefaultMustNotExpire()
+    {
+        // Arrange
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Expiring, C=VN",
+            serialNumber: "SN-EXP-01",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nRSA_SAMPLE\n-----END PUBLIC KEY-----",
+            vaultKeyPath: "secret/data/users/test/keys/cert-exp",
+            expiresAt: DateTimeOffset.UtcNow.AddDays(30),
+            neverExpires: false
+        );
+
+        // Act
+        var act = () => cert.MarkAsDefault();
+
+        // Assert
+        act.Should().Throw<BusinessException>()
+            .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.CertDefaultMustNotExpire);
+    }
+
+    [Fact]
+    public void Revoke_WhenDefault_ShouldClearIsDefaultFlag()
+    {
+        // Arrange
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Default Revoke, C=VN",
+            serialNumber: "SN-DEF-REV-01",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nRSA_SAMPLE\n-----END PUBLIC KEY-----",
+            vaultKeyPath: "secret/data/users/test/keys/cert-def-rev",
+            expiresAt: CertificateConsts.NeverExpiresUtc,
+            neverExpires: true,
+            isDefault: true
+        );
+
+        // Act
+        cert.Revoke(DateTimeOffset.UtcNow, "Rotated");
+
+        // Assert
+        cert.Status.Should().Be(CertificateStatusType.Revoked);
+        cert.IsDefault.Should().BeFalse();
+    }
+
+    [Fact]
+    public void CheckAndMarkExpired_WhenNeverExpires_ShouldRemainActive()
+    {
+        // Arrange
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Never Expires, C=VN",
+            serialNumber: "SN-NEVER-02",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nRSA_SAMPLE\n-----END PUBLIC KEY-----",
+            vaultKeyPath: "secret/data/users/test/keys/cert-never-2",
+            expiresAt: CertificateConsts.NeverExpiresUtc,
+            neverExpires: true
+        );
+
+        // Act
+        cert.CheckAndMarkExpired();
+
+        // Assert
+        cert.Status.Should().Be(CertificateStatusType.Active);
+    }
 }

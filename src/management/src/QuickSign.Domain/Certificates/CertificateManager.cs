@@ -28,21 +28,27 @@ public sealed class CertificateManager : ICertificateManager
         DateTimeOffset expiresAt,
         CancellationToken cancellationToken = default,
         string? ownerUserName = null,
-        string? ownerEmail = null)
+        string? ownerEmail = null,
+        bool neverExpires = false,
+        bool isDefault = false,
+        bool bypassActiveLimit = false)
     {
-        // Enforce maximum active certificates policy (limit = 5)
-        var activeCount = await _certificateRepository.CountActiveByUserIdAsync(userId, cancellationToken);
-        if (activeCount >= CertificateConsts.MaxActiveCertificatesPerUser)
+        if (!bypassActiveLimit)
         {
-            throw new BusinessException(
-                QuickSignDomainErrorCodes.MaxActiveCertsReached,
-                $"Maximum active certificates limit ({CertificateConsts.MaxActiveCertificatesPerUser}) reached for user.",
-                400,
-                new Dictionary<string, object>
-                {
-                    ["limit"] = CertificateConsts.MaxActiveCertificatesPerUser,
-                    ["activeCount"] = activeCount
-                });
+            // Enforce maximum active certificates policy (limit = 5)
+            var activeCount = await _certificateRepository.CountActiveByUserIdAsync(userId, cancellationToken);
+            if (activeCount >= CertificateConsts.MaxActiveCertificatesPerUser)
+            {
+                throw new BusinessException(
+                    QuickSignDomainErrorCodes.MaxActiveCertsReached,
+                    $"Maximum active certificates limit ({CertificateConsts.MaxActiveCertificatesPerUser}) reached for user.",
+                    400,
+                    new Dictionary<string, object>
+                    {
+                        ["limit"] = CertificateConsts.MaxActiveCertificatesPerUser,
+                        ["activeCount"] = activeCount
+                    });
+            }
         }
 
         return new Certificate(
@@ -55,6 +61,8 @@ public sealed class CertificateManager : ICertificateManager
             vaultKeyPath,
             expiresAt,
             ownerUserName,
-            ownerEmail);
+            ownerEmail,
+            neverExpires,
+            isDefault);
     }
 }

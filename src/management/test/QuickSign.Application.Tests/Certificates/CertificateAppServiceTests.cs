@@ -30,6 +30,9 @@ public class CertificateAppServiceTests
     public CertificateAppServiceTests()
     {
         _currentUserServiceMock.Setup(s => s.GetRequiredUserId()).Returns(CurrentUserId);
+        _unitOfWorkMock
+            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>((action, ct) => action(ct));
     }
 
     private CertificateAppService CreateService()
@@ -97,7 +100,12 @@ public class CertificateAppServiceTests
                 generatedKeys.PublicKeyPem,
                 vaultPath,
                 It.IsAny<DateTimeOffset>(),
-                It.IsAny<CancellationToken>()))
+                It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>()))
             .ReturnsAsync(sampleCert);
 
         // Simulate PostgreSQL database commit failure
@@ -252,7 +260,12 @@ public class CertificateAppServiceTests
                 generatedKeys.PublicKeyPem,
                 vaultPath,
                 It.IsAny<DateTimeOffset>(),
-                It.IsAny<CancellationToken>()))
+                It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>()))
             .ReturnsAsync(sampleCert);
 
         var expectedDto = new CertificateResponseDto
@@ -282,5 +295,361 @@ public class CertificateAppServiceTests
         _certificateRepositoryMock.Verify(r => r.InsertAsync(sampleCert, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         _cryptoEngineGrpcServiceMock.Verify(c => c.DeleteCertificateKeyPairAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task IssueCertificateAsync_WhenIsDefaultTrueAndNeverExpiresFalse_ShouldThrowCertDefaultMustNotExpire()
+    {
+        // Arrange
+        var request = new IssueCertificateRequestDto
+        {
+            SubjectName = "CN=Expiring Default, C=VN",
+            Algorithm = KeyAlgorithmType.Rsa2048,
+            ValidityDays = 365,
+            NeverExpires = false,
+            IsDefault = true
+        };
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.IssueCertificateAsync(request);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.CertDefaultMustNotExpire);
+        ex.Which.HttpStatus.Should().Be(400);
+        _cryptoEngineGrpcServiceMock.Verify(
+            c => c.GenerateCertificateKeyPairAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task SetDefaultCertificateAsync_WhenNonExpiringActiveCert_ShouldSwapDefaultAndInvalidateCaches()
+    {
+        // Arrange
+        var oldDefaultId = Guid.NewGuid();
+        var newDefaultId = Guid.NewGuid();
+
+        var oldDefault = new Certificate(
+            oldDefaultId, CurrentUserId, "CN=Old Default", "SN-OLD",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/old",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        var newDefault = new Certificate(
+            newDefaultId, CurrentUserId, "CN=New Default", "SN-NEW",
+            KeyAlgorithmType.EcdsaP256, "PEM", "vault/new",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: false);
+
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(newDefaultId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newDefault);
+        _certificateRepositoryMock.Setup(r => r.FindDefaultActiveByUserIdAsync(CurrentUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(oldDefault);
+
+        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(newDefault))
+            .Returns(new CertificateResponseDto { Id = newDefaultId, IsDefault = true, NeverExpires = true });
+
+        var service = CreateService();
+
+        // Act
+        var result = await service.SetDefaultCertificateAsync(newDefaultId);
+
+        // Assert
+        oldDefault.IsDefault.Should().BeFalse();
+        newDefault.IsDefault.Should().BeTrue();
+        result.IsDefault.Should().BeTrue();
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _cacheServiceMock.Verify(c => c.RemoveAsync($"cert:{oldDefaultId}", It.IsAny<CancellationToken>()), Times.Once);
+        _cacheServiceMock.Verify(c => c.RemoveAsync($"cert:{newDefaultId}", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetDefaultCertificateAsync_WhenExpiringCert_ShouldThrowCertDefaultMustNotExpire()
+    {
+        // Arrange
+        var certId = Guid.NewGuid();
+        var expiringCert = new Certificate(
+            certId, CurrentUserId, "CN=Expiring", "SN-EXP",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/exp",
+            DateTimeOffset.UtcNow.AddDays(30), neverExpires: false);
+
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(certId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expiringCert);
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.SetDefaultCertificateAsync(certId);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.CertDefaultMustNotExpire);
+    }
+
+    [Fact]
+    public async Task RevokeCertificateAsync_WhenNonAdminRevokesDefaultCert_ShouldThrowCertDefaultCannotRevoke()
+    {
+        // Arrange
+        var certId = Guid.NewGuid();
+        var defaultCert = new Certificate(
+            certId, CurrentUserId, "CN=Default", "SN-DEF",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/def",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        _currentUserServiceMock.Setup(s => s.IsAdmin).Returns(false);
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(certId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(defaultCert);
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.RevokeCertificateAsync(certId, new RevokeCertificateRequestDto { Reason = "Direct revoke" });
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.CertDefaultCannotRevoke);
+        defaultCert.Status.Should().Be(CertificateStatusType.Active);
+    }
+
+    [Fact]
+    public async Task RevokeCertificateAsync_WhenAdminRevokesDefaultCert_ShouldRevokeAndPromoteFallback()
+    {
+        // Arrange
+        var defaultId = Guid.NewGuid();
+        var fallbackId = Guid.NewGuid();
+        var defaultCert = new Certificate(
+            defaultId, "usr_victim", "CN=Compromised", "SN-VIC",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/vic",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+        var fallbackCert = new Certificate(
+            fallbackId, "usr_victim", "CN=Backup", "SN-BAK",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/bak",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: false);
+
+        _currentUserServiceMock.Setup(s => s.IsAdmin).Returns(true);
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(defaultId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(defaultCert);
+        _certificateRepositoryMock.Setup(r => r.FindLatestActiveNeverExpiringByUserIdAsync("usr_victim", defaultId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(fallbackCert);
+
+        var service = CreateService();
+
+        // Act
+        await service.RevokeCertificateAsync(defaultId, new RevokeCertificateRequestDto { Reason = "Account compromised" });
+
+        // Assert
+        defaultCert.Status.Should().Be(CertificateStatusType.Revoked);
+        defaultCert.IsDefault.Should().BeFalse();
+        fallbackCert.IsDefault.Should().BeTrue();
+        _cryptoEngineGrpcServiceMock.Verify(c => c.DeleteCertificateKeyPairAsync("vault/vic", CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task RotateDefaultCertificateAsync_WhenValid_ShouldRevokeOldInsertNewBypassLimitAndPurgeOldVaultKey()
+    {
+        // Arrange
+        var oldId = Guid.NewGuid();
+        var oldCert = new Certificate(
+            oldId, CurrentUserId, "CN=Default Signer", "SN-OLD",
+            KeyAlgorithmType.Rsa2048, "PEM-OLD", "vault/old-key",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        var generatedKeys = new GeneratedKeyMaterialDto
+        {
+            VaultKeyPath = "vault/new-key",
+            PublicKeyPem = "PEM-NEW",
+            SerialNumber = "SN-NEW"
+        };
+
+        var newCert = new Certificate(
+            Guid.NewGuid(), CurrentUserId, "CN=Default Signer", generatedKeys.SerialNumber,
+            KeyAlgorithmType.Rsa2048, generatedKeys.PublicKeyPem, generatedKeys.VaultKeyPath,
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(oldId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(oldCert);
+        _cryptoEngineGrpcServiceMock
+            .Setup(c => c.GenerateCertificateKeyPairAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                oldCert.SubjectName,
+                oldCert.Algorithm.ToString(),
+                It.IsAny<DateTimeOffset>(),
+                CertificateConsts.NeverExpiresUtc,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(generatedKeys);
+        _certificateManagerMock
+            .Setup(m => m.CreateAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                oldCert.SubjectName,
+                generatedKeys.SerialNumber,
+                oldCert.Algorithm,
+                generatedKeys.PublicKeyPem,
+                generatedKeys.VaultKeyPath,
+                CertificateConsts.NeverExpiresUtc,
+                It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                true,
+                true,
+                true))
+            .ReturnsAsync(newCert);
+        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(newCert))
+            .Returns(new CertificateResponseDto { Id = newCert.Id, IsDefault = true, NeverExpires = true });
+
+        var service = CreateService();
+
+        // Act
+        var result = await service.RotateDefaultCertificateAsync(oldId, new RotateCertificateRequestDto
+        {
+            Reason = "Suspected key compromise"
+        });
+
+        // Assert
+        oldCert.Status.Should().Be(CertificateStatusType.Revoked);
+        oldCert.IsDefault.Should().BeFalse();
+        result.RevokedCertificateId.Should().Be(oldId);
+        result.NewDefaultCertificate.Id.Should().Be(newCert.Id);
+        result.NewDefaultCertificate.IsDefault.Should().BeTrue();
+        _certificateRepositoryMock.Verify(r => r.InsertAsync(newCert, It.IsAny<CancellationToken>()), Times.Once);
+        _cryptoEngineGrpcServiceMock.Verify(c => c.DeleteCertificateKeyPairAsync("vault/old-key", CancellationToken.None), Times.Once);
+        _cacheServiceMock.Verify(c => c.RemoveAsync($"cert:{oldId}", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RotateDefaultCertificateAsync_WhenDbFails_ShouldCompensateAndPurgeNewVaultKey()
+    {
+        // Arrange
+        var oldId = Guid.NewGuid();
+        var oldCert = new Certificate(
+            oldId, CurrentUserId, "CN=Default Signer", "SN-OLD",
+            KeyAlgorithmType.Rsa2048, "PEM-OLD", "vault/old-key",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        var generatedKeys = new GeneratedKeyMaterialDto
+        {
+            VaultKeyPath = "vault/new-key",
+            PublicKeyPem = "PEM-NEW",
+            SerialNumber = "SN-NEW"
+        };
+
+        var newCert = new Certificate(
+            Guid.NewGuid(), CurrentUserId, "CN=Default Signer", generatedKeys.SerialNumber,
+            KeyAlgorithmType.Rsa2048, generatedKeys.PublicKeyPem, generatedKeys.VaultKeyPath,
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(oldId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(oldCert);
+        _cryptoEngineGrpcServiceMock
+            .Setup(c => c.GenerateCertificateKeyPairAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                oldCert.SubjectName,
+                oldCert.Algorithm.ToString(),
+                It.IsAny<DateTimeOffset>(),
+                CertificateConsts.NeverExpiresUtc,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(generatedKeys);
+        _certificateManagerMock
+            .Setup(m => m.CreateAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                oldCert.SubjectName,
+                generatedKeys.SerialNumber,
+                oldCert.Algorithm,
+                generatedKeys.PublicKeyPem,
+                generatedKeys.VaultKeyPath,
+                CertificateConsts.NeverExpiresUtc,
+                It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                true,
+                true,
+                true))
+            .ReturnsAsync(newCert);
+        _unitOfWorkMock
+            .Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("DB transaction failure"));
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.RotateDefaultCertificateAsync(oldId, new RotateCertificateRequestDto());
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.DatabaseError);
+        _cryptoEngineGrpcServiceMock.Verify(c => c.DeleteCertificateKeyPairAsync("vault/new-key", CancellationToken.None), Times.Once);
+        _cryptoEngineGrpcServiceMock.Verify(c => c.DeleteCertificateKeyPairAsync("vault/old-key", CancellationToken.None), Times.Never);
+    }
+
+    [Fact]
+    public async Task EnsureDefaultCertificateAsync_WhenNoneExists_ShouldAutoProvisionNeverExpiringDefault()
+    {
+        // Arrange
+        var generatedKeys = new GeneratedKeyMaterialDto
+        {
+            VaultKeyPath = "vault/auto-key",
+            PublicKeyPem = "PEM-AUTO",
+            SerialNumber = "SN-AUTO"
+        };
+
+        var autoCert = new Certificate(
+            Guid.NewGuid(), CurrentUserId, "CN=alice, O=QuickSign", generatedKeys.SerialNumber,
+            KeyAlgorithmType.Rsa2048, generatedKeys.PublicKeyPem, generatedKeys.VaultKeyPath,
+            CertificateConsts.NeverExpiresUtc, ownerUserName: "alice", ownerEmail: "alice@example.com",
+            neverExpires: true, isDefault: true);
+
+        _certificateRepositoryMock.Setup(r => r.FindDefaultActiveByUserIdAsync(CurrentUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Certificate?)null);
+        _cryptoEngineGrpcServiceMock
+            .Setup(c => c.GenerateCertificateKeyPairAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                "CN=alice, O=QuickSign",
+                nameof(KeyAlgorithmType.Rsa2048),
+                It.IsAny<DateTimeOffset>(),
+                CertificateConsts.NeverExpiresUtc,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(generatedKeys);
+        _certificateManagerMock
+            .Setup(m => m.CreateAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                "CN=alice, O=QuickSign",
+                generatedKeys.SerialNumber,
+                KeyAlgorithmType.Rsa2048,
+                generatedKeys.PublicKeyPem,
+                generatedKeys.VaultKeyPath,
+                CertificateConsts.NeverExpiresUtc,
+                It.IsAny<CancellationToken>(),
+                "alice",
+                "alice@example.com",
+                true,
+                true,
+                true))
+            .ReturnsAsync(autoCert);
+        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(autoCert))
+            .Returns(new CertificateResponseDto { Id = autoCert.Id, IsDefault = true, NeverExpires = true });
+
+        var service = CreateService();
+
+        // Act
+        var result = await service.EnsureDefaultCertificateAsync(CurrentUserId, "alice", "alice@example.com");
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.IsDefault.Should().BeTrue();
+        result.NeverExpires.Should().BeTrue();
+        _certificateRepositoryMock.Verify(r => r.InsertAsync(autoCert, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 }

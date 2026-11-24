@@ -10,6 +10,11 @@ public interface ICertificateRepository
 {
     Task<Certificate?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Certificate?> GetBySerialNumberAsync(string serialNumber, CancellationToken cancellationToken = default);
+    Task<Certificate?> FindDefaultActiveByUserIdAsync(string userId, CancellationToken cancellationToken = default);
+    Task<Certificate?> FindLatestActiveNeverExpiringByUserIdAsync(
+        string userId,
+        Guid? excludeCertificateId = null,
+        CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Certificate>> GetListByUserIdAsync(string userId, CancellationToken cancellationToken = default);
     Task<int> CountActiveByUserIdAsync(string userId, CancellationToken cancellationToken = default);
     Task<int> CountAllActiveAsync(CancellationToken cancellationToken = default);

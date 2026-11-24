@@ -18,5 +18,8 @@ public interface ICertificateManager
         DateTimeOffset expiresAt,
         CancellationToken cancellationToken = default,
         string? ownerUserName = null,
-        string? ownerEmail = null);
+        string? ownerEmail = null,
+        bool neverExpires = false,
+        bool isDefault = false,
+        bool bypassActiveLimit = false);
 }

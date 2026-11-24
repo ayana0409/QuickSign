@@ -18,6 +18,7 @@ public sealed class ApiKeyAppService : IApiKeyAppService
 {
     private readonly IApiKeyRepository _apiKeyRepository;
     private readonly IApiKeyCryptoService _apiKeyCryptoService;
+    private readonly ICertificateAppService _certificateAppService;
     private readonly ICurrentUserService _currentUserService;
     private readonly ICacheService _cacheService;
     private readonly IUnitOfWork _unitOfWork;
@@ -27,6 +28,7 @@ public sealed class ApiKeyAppService : IApiKeyAppService
     public ApiKeyAppService(
         IApiKeyRepository apiKeyRepository,
         IApiKeyCryptoService apiKeyCryptoService,
+        ICertificateAppService certificateAppService,
         ICurrentUserService currentUserService,
         ICacheService cacheService,
         IUnitOfWork unitOfWork,
@@ -35,6 +37,7 @@ public sealed class ApiKeyAppService : IApiKeyAppService
     {
         _apiKeyRepository = apiKeyRepository;
         _apiKeyCryptoService = apiKeyCryptoService;
+        _certificateAppService = certificateAppService;
         _currentUserService = currentUserService;
         _cacheService = cacheService;
         _unitOfWork = unitOfWork;
@@ -47,6 +50,20 @@ public sealed class ApiKeyAppService : IApiKeyAppService
         CancellationToken cancellationToken = default)
     {
         var userId = _currentUserService.GetRequiredUserId();
+
+        // Ensure the user has a non-expiring default certificate ready before integrating with API Keys
+        try
+        {
+            await _certificateAppService.EnsureDefaultCertificateAsync(
+                userId,
+                _currentUserService.UserName,
+                _currentUserService.Email,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Best-effort default certificate check failed while creating API Key for User {UserId}.", userId);
+        }
         var (plaintextKey, prefix, hash) = _apiKeyCryptoService.GenerateApiKey();
 
         var apiKey = new ApiKey(

@@ -30,6 +30,32 @@ public sealed class EfCoreCertificateRepository : ICertificateRepository
             .FirstOrDefaultAsync(x => x.SerialNumber == serialNumber, cancellationToken);
     }
 
+    public Task<Certificate?> FindDefaultActiveByUserIdAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Certificates
+            .FirstOrDefaultAsync(
+                x => x.UserId == userId && x.IsDefault && x.Status == CertificateStatusType.Active,
+                cancellationToken);
+    }
+
+    public Task<Certificate?> FindLatestActiveNeverExpiringByUserIdAsync(
+        string userId,
+        Guid? excludeCertificateId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.Certificates
+            .Where(x => x.UserId == userId && x.Status == CertificateStatusType.Active && x.NeverExpires);
+
+        if (excludeCertificateId.HasValue)
+        {
+            query = query.Where(x => x.Id != excludeCertificateId.Value);
+        }
+
+        return query
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Certificate>> GetListByUserIdAsync(string userId, CancellationToken cancellationToken = default)
     {
         return await _dbContext.Certificates

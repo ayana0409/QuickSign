@@ -40,4 +40,16 @@ public sealed class CertificatesController : QuickSignControllerBase
         await _certificateAppService.RevokeCertificateAsync(id, input, cancellationToken);
         return NoContent();
     }
+
+    [HttpPut("{id:guid}/set-default")]
+    public Task<CertificateResponseDto> SetDefaultCertificateAsync(Guid id, CancellationToken cancellationToken)
+    {
+        return _certificateAppService.SetDefaultCertificateAsync(id, cancellationToken);
+    }
+
+    [HttpPost("{id:guid}/rotate")]
+    public Task<RotateCertificateResponseDto> RotateDefaultCertificateAsync(Guid id, [FromBody] RotateCertificateRequestDto input, CancellationToken cancellationToken)
+    {
+        return _certificateAppService.RotateDefaultCertificateAsync(id, input, cancellationToken);
+    }
 }

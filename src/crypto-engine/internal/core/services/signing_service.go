@@ -141,7 +141,7 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 	if cert.Status != "ACTIVE" || (cert.RevokedAt != nil && !cert.RevokedAt.IsZero()) {
 		return nil, domain.ErrCertRevoked
 	}
-	if time.Now().UTC().After(cert.ExpiresAt) {
+	if !cert.NeverExpires && time.Now().UTC().After(cert.ExpiresAt) {
 		return nil, domain.ErrCertExpired
 	}
 
@@ -192,6 +192,7 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 		ID:             uuid.New().String(),
 		UserID:         input.UserID,
 		CertificateID:  cert.ID,
+		ApiKeyID:       input.ApiKeyID,
 		DocumentCode:   docCode,
 		DocumentName:   input.FileName,
 		DocType:        domain.DocumentTypePdf,
@@ -250,7 +251,7 @@ func (s *SigningService) SignJson(ctx context.Context, input domain.SignJsonInpu
 	if cert.Status != "ACTIVE" || (cert.RevokedAt != nil && !cert.RevokedAt.IsZero()) {
 		return nil, domain.ErrCertRevoked
 	}
-	if time.Now().UTC().After(cert.ExpiresAt) {
+	if !cert.NeverExpires && time.Now().UTC().After(cert.ExpiresAt) {
 		return nil, domain.ErrCertExpired
 	}
 
@@ -281,6 +282,7 @@ func (s *SigningService) SignJson(ctx context.Context, input domain.SignJsonInpu
 		ID:             uuid.New().String(),
 		UserID:         input.UserID,
 		CertificateID:  cert.ID,
+		ApiKeyID:       input.ApiKeyID,
 		DocumentCode:   docCode,
 		DocumentName:   "payload.json",
 		DocType:        domain.DocumentTypeJson,

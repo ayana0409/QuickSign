@@ -43,10 +43,19 @@ func (m *MockDocumentRepository) GetActiveCertificate(ctx context.Context, userI
 		}
 		return nil, domain.ErrCertNotFound
 	}
+	var fallback *domain.CertificateEntity
 	for _, cert := range m.Certificates {
-		if cert.UserID == userId && cert.Status == "ACTIVE" {
-			return cert, nil
+		if cert.UserID == userId && cert.Status == "ACTIVE" && (cert.NeverExpires || cert.ExpiresAt.After(time.Now().UTC())) {
+			if cert.IsDefault {
+				return cert, nil
+			}
+			if fallback == nil {
+				fallback = cert
+			}
 		}
+	}
+	if fallback != nil {
+		return fallback, nil
 	}
 	return nil, domain.ErrCertNotFound
 }
@@ -405,4 +414,60 @@ func TestSigningService_SignJson_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, output.JwsToken)
 	assert.NotEmpty(t, output.DocumentCode)
+}
+
+func TestSigningService_DefaultCertificateAndApiKeyAuditAndNeverExpires(t *testing.T) {
+	certPEM, keyPEM := generateTestCertAndKey(t)
+	mockVault := newMockVaultKeyStore()
+	mockRepo := NewMockDocumentRepository()
+
+	const userId = "user-default-audit"
+	const defaultCertId = "cert-default-never-expires"
+	const secondaryCertId = "cert-secondary-active"
+	const apiKeyId = "key-uuid-audit-001"
+
+	_ = mockVault.StorePrivateKey(context.Background(), "vault/default", []byte(keyPEM))
+	_ = mockVault.StorePrivateKey(context.Background(), "vault/secondary", []byte(keyPEM))
+
+	mockRepo.Certificates[secondaryCertId] = &domain.CertificateEntity{
+		ID:           secondaryCertId,
+		UserID:       userId,
+		SubjectName:  "Secondary Signer",
+		Algorithm:    domain.AlgorithmRSA2048,
+		PublicKeyPEM: certPEM,
+		VaultKeyPath: "vault/secondary",
+		Status:       "ACTIVE",
+		IsDefault:    false,
+		NeverExpires: false,
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	}
+	mockRepo.Certificates[defaultCertId] = &domain.CertificateEntity{
+		ID:           defaultCertId,
+		UserID:       userId,
+		SubjectName:  "Default Never-Expiring Signer",
+		Algorithm:    domain.AlgorithmRSA2048,
+		PublicKeyPEM: certPEM,
+		VaultKeyPath: "vault/default",
+		Status:       "ACTIVE",
+		IsDefault:    true,
+		NeverExpires: true,
+		ExpiresAt:    time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+	}
+
+	svc, err := services.NewSigningService(mockVault, mockRepo, &MockPdfCryptoPort{}, &MockJwsCryptoPort{}, "http://localhost")
+	require.NoError(t, err)
+
+	keyID := apiKeyId
+	out, err := svc.SignJson(context.Background(), domain.SignJsonInput{
+		Payload:  []byte(`{"hello":"world"}`),
+		UserID:   userId,
+		ApiKeyID: &keyID,
+	})
+	require.NoError(t, err)
+
+	savedDoc, err := mockRepo.GetSignedDocumentByCode(context.Background(), out.DocumentCode)
+	require.NoError(t, err)
+	assert.Equal(t, defaultCertId, savedDoc.CertificateID)
+	require.NotNil(t, savedDoc.ApiKeyID)
+	assert.Equal(t, apiKeyId, *savedDoc.ApiKeyID)
 }

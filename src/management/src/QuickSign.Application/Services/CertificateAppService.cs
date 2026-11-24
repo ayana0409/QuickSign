@@ -7,11 +7,12 @@ using QuickSign.Domain.Certificates;
 using QuickSign.Domain.Exceptions;
 using QuickSign.Domain.Repositories;
 using QuickSign.Domain.Shared;
+using QuickSign.Domain.Shared.Certificates;
 
 namespace QuickSign.Application.Services;
 
 /// <summary>
-/// Application service implementing digital certificate issuance, lifecycle management, and revocation workflows.
+/// Application service implementing digital certificate issuance, default selection, rotation, and revocation workflows.
 /// Implements resilient compensating transactions to delete orphaned keys in Vault upon DB failure.
 /// </summary>
 public sealed class CertificateAppService : ICertificateAppService
@@ -50,10 +51,21 @@ public sealed class CertificateAppService : ICertificateAppService
         CancellationToken cancellationToken = default)
     {
         var userId = _currentUserService.GetRequiredUserId();
+
+        if (request.IsDefault && !request.NeverExpires)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertDefaultMustNotExpire,
+                "Only non-expiring certificates can be set as default.",
+                400);
+        }
+
         var certId = Guid.NewGuid();
         var validityDays = request.ValidityDays > 0 ? request.ValidityDays : 365;
         var validFrom = DateTimeOffset.UtcNow;
-        var expiresAt = validFrom.AddDays(validityDays);
+        var expiresAt = request.NeverExpires
+            ? CertificateConsts.NeverExpiresUtc
+            : validFrom.AddDays(validityDays);
 
         // 1. Generate asymmetric key pair via Go Crypto Engine (Stores Private Key in Vault)
         var keyMaterial = await _cryptoEngineGrpcService.GenerateCertificateKeyPairAsync(
@@ -66,24 +78,64 @@ public sealed class CertificateAppService : ICertificateAppService
             cancellationToken);
 
         // 2. Validate domain invariants and construct Certificate Aggregate Root
-        var certificate = await _certificateManager.CreateAsync(
-            certId,
-            userId,
-            request.SubjectName,
-            keyMaterial.SerialNumber,
-            request.Algorithm,
-            keyMaterial.PublicKeyPem,
-            keyMaterial.VaultKeyPath,
-            expiresAt,
-            cancellationToken,
-            _currentUserService.UserName,
-            _currentUserService.Email);
-
-        // 3. Persist to PostgreSQL database with Compensating Transaction rollback safety
+        Certificate certificate;
         try
         {
-            await _certificateRepository.InsertAsync(certificate, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            certificate = await _certificateManager.CreateAsync(
+                certId,
+                userId,
+                request.SubjectName,
+                keyMaterial.SerialNumber,
+                request.Algorithm,
+                keyMaterial.PublicKeyPem,
+                keyMaterial.VaultKeyPath,
+                expiresAt,
+                cancellationToken,
+                _currentUserService.UserName,
+                _currentUserService.Email,
+                request.NeverExpires,
+                request.IsDefault,
+                bypassActiveLimit: false);
+        }
+        catch
+        {
+            // Purge generated Vault key if domain validation (e.g. max active certs) rejects creation
+            await TryPurgeVaultKeyAsync(keyMaterial.VaultKeyPath);
+            throw;
+        }
+
+        // 3. Persist to PostgreSQL database with Compensating Transaction rollback safety
+        Guid? previousDefaultId = null;
+        try
+        {
+            if (request.IsDefault)
+            {
+                await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+                {
+                    var existingDefault = await _certificateRepository.FindDefaultActiveByUserIdAsync(userId, ct);
+                    if (existingDefault is not null)
+                    {
+                        previousDefaultId = existingDefault.Id;
+                        existingDefault.UnmarkAsDefault();
+                        _certificateRepository.Update(existingDefault);
+                        // Flush unmark before inserting the new default to satisfy PostgreSQL partial unique index
+                        await _unitOfWork.SaveChangesAsync(ct);
+                    }
+
+                    await _certificateRepository.InsertAsync(certificate, ct);
+                    await _unitOfWork.SaveChangesAsync(ct);
+                }, cancellationToken);
+            }
+            else
+            {
+                await _certificateRepository.InsertAsync(certificate, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            if (previousDefaultId.HasValue)
+            {
+                await _cacheService.RemoveAsync($"cert:{previousDefaultId.Value}", cancellationToken);
+            }
 
             _logger.LogInformation("Successfully issued Certificate {CertId} for User {UserId}.", certId, userId);
             return _mapper.Map<CertificateResponseDto>(certificate);
@@ -93,7 +145,7 @@ public sealed class CertificateAppService : ICertificateAppService
             _logger.LogError(ex, "Failed to persist Certificate {CertId} to PostgreSQL. Triggering Compensating Transaction to clean Vault key.", certId);
 
             // Execute compensating transaction: Delete the private key from Vault to prevent orphan keys
-            await _cryptoEngineGrpcService.DeleteCertificateKeyPairAsync(keyMaterial.VaultKeyPath, CancellationToken.None);
+            await TryPurgeVaultKeyAsync(keyMaterial.VaultKeyPath);
 
             throw new BusinessException(
                 QuickSignDomainErrorCodes.DatabaseError,
@@ -101,6 +153,209 @@ public sealed class CertificateAppService : ICertificateAppService
                 500,
                 innerException: ex);
         }
+    }
+
+    public async Task<CertificateResponseDto> SetDefaultCertificateAsync(
+        Guid certificateId,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = _currentUserService.GetRequiredUserId();
+        var certificate = await _certificateRepository.GetByIdAsync(certificateId, cancellationToken)
+            ?? throw new BusinessException(
+                QuickSignDomainErrorCodes.CertNotFound,
+                "Certificate not found.",
+                404);
+
+        if (certificate.UserId != userId)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.UnauthorizedCertificateAccess,
+                "You are not authorized to modify this certificate.",
+                403);
+        }
+
+        if (certificate.Status != CertificateStatusType.Active)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertInactive,
+                "Only active certificates can be set as default.",
+                400);
+        }
+
+        if (!certificate.NeverExpires)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertDefaultMustNotExpire,
+                "Only non-expiring certificates can be set as default.",
+                400);
+        }
+
+        if (certificate.IsDefault)
+        {
+            return _mapper.Map<CertificateResponseDto>(certificate);
+        }
+
+        Guid? previousDefaultId = null;
+        await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var existingDefault = await _certificateRepository.FindDefaultActiveByUserIdAsync(userId, ct);
+            if (existingDefault is not null && existingDefault.Id != certificate.Id)
+            {
+                previousDefaultId = existingDefault.Id;
+                existingDefault.UnmarkAsDefault();
+                _certificateRepository.Update(existingDefault);
+                // Flush unmark first so the partial unique index constraint never collides
+                await _unitOfWork.SaveChangesAsync(ct);
+            }
+
+            certificate.MarkAsDefault();
+            _certificateRepository.Update(certificate);
+            await _unitOfWork.SaveChangesAsync(ct);
+        }, cancellationToken);
+
+        if (previousDefaultId.HasValue)
+        {
+            await _cacheService.RemoveAsync($"cert:{previousDefaultId.Value}", cancellationToken);
+        }
+        await _cacheService.RemoveAsync($"cert:{certificate.Id}", cancellationToken);
+
+        _logger.LogInformation("Certificate {CertId} set as default for User {UserId}.", certificateId, userId);
+        return _mapper.Map<CertificateResponseDto>(certificate);
+    }
+
+    public async Task<RotateCertificateResponseDto> RotateDefaultCertificateAsync(
+        Guid certificateId,
+        RotateCertificateRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = _currentUserService.GetRequiredUserId();
+        var oldCertificate = await _certificateRepository.GetByIdAsync(certificateId, cancellationToken)
+            ?? throw new BusinessException(
+                QuickSignDomainErrorCodes.CertNotFound,
+                "Certificate not found.",
+                404);
+
+        if (oldCertificate.UserId != userId)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.UnauthorizedCertificateAccess,
+                "You are not authorized to rotate this certificate.",
+                403);
+        }
+
+        if (oldCertificate.Status != CertificateStatusType.Active)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertInactive,
+                "Only active certificates can be rotated.",
+                400);
+        }
+
+        if (!oldCertificate.IsDefault)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertNotDefault,
+                "Only the current default certificate can be rotated.",
+                400);
+        }
+
+        var invalidatedFrom = request.InvalidatedFrom ?? DateTimeOffset.UtcNow;
+        if (invalidatedFrom < oldCertificate.CreatedAt)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.InvalidRevocationTimestamp,
+                "Invalidation timestamp cannot be earlier than certificate creation time.",
+                400);
+        }
+
+        var reason = string.IsNullOrWhiteSpace(request.Reason)
+            ? "Default certificate rotated"
+            : request.Reason.Trim();
+        var newAlgorithm = request.Algorithm ?? oldCertificate.Algorithm;
+        var newSubjectName = string.IsNullOrWhiteSpace(request.SubjectName)
+            ? oldCertificate.SubjectName
+            : request.SubjectName.Trim();
+
+        var newCertId = Guid.NewGuid();
+        var validFrom = DateTimeOffset.UtcNow;
+        var expiresAt = CertificateConsts.NeverExpiresUtc;
+
+        // 1. Generate replacement key pair in Go Crypto Engine + Vault before touching DB
+        var keyMaterial = await _cryptoEngineGrpcService.GenerateCertificateKeyPairAsync(
+            newCertId,
+            userId,
+            newSubjectName,
+            newAlgorithm.ToString(),
+            validFrom,
+            expiresAt,
+            cancellationToken);
+
+        // 2. Construct new non-expiring default certificate (bypass active quota because net active count change is 0)
+        Certificate newCertificate;
+        try
+        {
+            newCertificate = await _certificateManager.CreateAsync(
+                newCertId,
+                userId,
+                newSubjectName,
+                keyMaterial.SerialNumber,
+                newAlgorithm,
+                keyMaterial.PublicKeyPem,
+                keyMaterial.VaultKeyPath,
+                expiresAt,
+                cancellationToken,
+                _currentUserService.UserName ?? oldCertificate.OwnerUserName,
+                _currentUserService.Email ?? oldCertificate.OwnerEmail,
+                neverExpires: true,
+                isDefault: true,
+                bypassActiveLimit: true);
+        }
+        catch
+        {
+            await TryPurgeVaultKeyAsync(keyMaterial.VaultKeyPath);
+            throw;
+        }
+
+        // 3. Atomically revoke old default (releasing unique slot) and insert replacement default
+        try
+        {
+            await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                oldCertificate.Revoke(invalidatedFrom, reason);
+                _certificateRepository.Update(oldCertificate);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                await _certificateRepository.InsertAsync(newCertificate, ct);
+                await _unitOfWork.SaveChangesAsync(ct);
+            }, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to rotate default Certificate {OldCertId}. Rolling back new Vault key {NewCertId}.", certificateId, newCertId);
+            await TryPurgeVaultKeyAsync(keyMaterial.VaultKeyPath);
+
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.DatabaseError,
+                "Failed to rotate default certificate. Please try again.",
+                500,
+                innerException: ex);
+        }
+
+        // 4. Post-commit cache invalidation and best-effort Vault purge of the compromised/old private key
+        await _cacheService.RemoveAsync($"cert:{oldCertificate.Id}", cancellationToken);
+        await TryPurgeVaultKeyAsync(oldCertificate.VaultKeyPath);
+
+        _logger.LogInformation(
+            "Default Certificate {OldCertId} rotated to {NewCertId} for User {UserId}.",
+            oldCertificate.Id,
+            newCertificate.Id,
+            userId);
+
+        return new RotateCertificateResponseDto
+        {
+            RevokedCertificateId = oldCertificate.Id,
+            NewDefaultCertificate = _mapper.Map<CertificateResponseDto>(newCertificate)
+        };
     }
 
     public async Task RevokeCertificateAsync(
@@ -124,21 +379,165 @@ public sealed class CertificateAppService : ICertificateAppService
                 403);
         }
 
-        // Apply domain business logic for revocation
-        certificate.Revoke(request.InvalidatedFrom ?? DateTimeOffset.UtcNow, request.Reason);
+        // Regular users cannot directly revoke their default certificate; they must rotate or switch default first.
+        // Administrators retain emergency revocation capability when an account is compromised.
+        if (certificate.IsDefault && !_currentUserService.IsAdmin)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertDefaultCannotRevoke,
+                "Default certificate cannot be revoked directly. Please rotate it or set another non-expiring certificate as default first.",
+                400);
+        }
 
-        _certificateRepository.Update(certificate);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        var wasDefault = certificate.IsDefault;
+        Guid? promotedCertId = null;
 
-        // Invalidate Redis cache entry if present
+        if (wasDefault)
+        {
+            await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                certificate.Revoke(request.InvalidatedFrom ?? DateTimeOffset.UtcNow, request.Reason);
+                _certificateRepository.Update(certificate);
+                await _unitOfWork.SaveChangesAsync(ct);
+
+                var fallback = await _certificateRepository.FindLatestActiveNeverExpiringByUserIdAsync(
+                    certificate.UserId,
+                    certificate.Id,
+                    ct);
+                if (fallback is not null)
+                {
+                    fallback.MarkAsDefault();
+                    _certificateRepository.Update(fallback);
+                    await _unitOfWork.SaveChangesAsync(ct);
+                    promotedCertId = fallback.Id;
+                }
+            }, cancellationToken);
+        }
+        else
+        {
+            certificate.Revoke(request.InvalidatedFrom ?? DateTimeOffset.UtcNow, request.Reason);
+            _certificateRepository.Update(certificate);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        // Invalidate Redis cache entry if present and best-effort purge revoked private key from Vault
         await _cacheService.RemoveAsync($"cert:{certificateId}", cancellationToken);
+        if (promotedCertId.HasValue)
+        {
+            await _cacheService.RemoveAsync($"cert:{promotedCertId.Value}", cancellationToken);
+        }
+        await TryPurgeVaultKeyAsync(certificate.VaultKeyPath);
 
         _logger.LogInformation("Certificate {CertId} successfully revoked by User {UserId}.", certificateId, userId);
+    }
+
+    public async Task<CertificateResponseDto?> EnsureDefaultCertificateAsync(
+        string userId,
+        string? userName = null,
+        string? email = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return null;
+        }
+
+        var normalizedUserId = userId.Trim();
+        var existing = await _certificateRepository.FindDefaultActiveByUserIdAsync(normalizedUserId, cancellationToken);
+        if (existing is not null)
+        {
+            return _mapper.Map<CertificateResponseDto>(existing);
+        }
+
+        var certId = Guid.NewGuid();
+        var subjectName = BuildDefaultSubjectName(userName, email);
+        var validFrom = DateTimeOffset.UtcNow;
+        var expiresAt = CertificateConsts.NeverExpiresUtc;
+
+        var keyMaterial = await _cryptoEngineGrpcService.GenerateCertificateKeyPairAsync(
+            certId,
+            normalizedUserId,
+            subjectName,
+            KeyAlgorithmType.Rsa2048.ToString(),
+            validFrom,
+            expiresAt,
+            cancellationToken);
+
+        Certificate certificate;
+        try
+        {
+            certificate = await _certificateManager.CreateAsync(
+                certId,
+                normalizedUserId,
+                subjectName,
+                keyMaterial.SerialNumber,
+                KeyAlgorithmType.Rsa2048,
+                keyMaterial.PublicKeyPem,
+                keyMaterial.VaultKeyPath,
+                expiresAt,
+                cancellationToken,
+                userName,
+                email,
+                neverExpires: true,
+                isDefault: true,
+                bypassActiveLimit: true);
+        }
+        catch
+        {
+            await TryPurgeVaultKeyAsync(keyMaterial.VaultKeyPath);
+            throw;
+        }
+
+        try
+        {
+            await _certificateRepository.InsertAsync(certificate, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            _logger.LogInformation(
+                "Auto-provisioned non-expiring default Certificate {CertId} for User {UserId}.",
+                certId,
+                normalizedUserId);
+
+            return _mapper.Map<CertificateResponseDto>(certificate);
+        }
+        catch (Exception ex)
+        {
+            // Clean up duplicate Vault key first, then check whether a concurrent request already created the default cert
+            await TryPurgeVaultKeyAsync(keyMaterial.VaultKeyPath);
+
+            var winner = await _certificateRepository.FindDefaultActiveByUserIdAsync(normalizedUserId, cancellationToken);
+            if (winner is not null)
+            {
+                _logger.LogInformation(
+                    "Concurrent auto-provisioning resolved for User {UserId}; reusing Certificate {CertId}.",
+                    normalizedUserId,
+                    winner.Id);
+                return _mapper.Map<CertificateResponseDto>(winner);
+            }
+
+            _logger.LogWarning(ex, "Failed to auto-provision default certificate for User {UserId}.", normalizedUserId);
+            throw;
+        }
     }
 
     public async Task<IReadOnlyList<CertificateResponseDto>> GetMyCertificatesAsync(CancellationToken cancellationToken = default)
     {
         var userId = _currentUserService.GetRequiredUserId();
+
+        try
+        {
+            await EnsureDefaultCertificateAsync(
+                userId,
+                _currentUserService.UserName,
+                _currentUserService.Email,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // Best-effort fallback so users can still inspect existing certificates even if Vault is temporarily unreachable
+            _logger.LogWarning(ex, "Best-effort default certificate auto-provisioning failed for User {UserId}.", userId);
+        }
+
         var certificates = await _certificateRepository.GetListByUserIdAsync(userId, cancellationToken);
         return _mapper.Map<IReadOnlyList<CertificateResponseDto>>(certificates);
     }
@@ -161,5 +560,32 @@ public sealed class CertificateAppService : ICertificateAppService
         }
 
         return _mapper.Map<CertificateResponseDto>(certificate);
+    }
+
+    private static string BuildDefaultSubjectName(string? userName, string? email)
+    {
+        var cn = !string.IsNullOrWhiteSpace(userName)
+            ? userName.Trim()
+            : !string.IsNullOrWhiteSpace(email)
+                ? email.Trim()
+                : "QuickSign User";
+
+        // Keep SubjectName safely within CertificateConsts.MaxSubjectNameLength
+        var subject = $"CN={cn}, O=QuickSign";
+        return subject.Length <= CertificateConsts.MaxSubjectNameLength
+            ? subject
+            : subject[..CertificateConsts.MaxSubjectNameLength];
+    }
+
+    private async Task TryPurgeVaultKeyAsync(string vaultKeyPath)
+    {
+        try
+        {
+            await _cryptoEngineGrpcService.DeleteCertificateKeyPairAsync(vaultKeyPath, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Best-effort Vault private key purge failed for path '{VaultKeyPath}'.", vaultKeyPath);
+        }
     }
 }

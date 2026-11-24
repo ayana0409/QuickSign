@@ -19,6 +19,8 @@ public sealed class Certificate : AggregateRoot<Guid>
     public string PublicKeyPem { get; private set; } = default!;
     public string VaultKeyPath { get; private set; } = default!;
     public CertificateStatusType Status { get; private set; }
+    public bool IsDefault { get; private set; }
+    public bool NeverExpires { get; private set; }
     public RevocationInfo? Revocation { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -41,7 +43,9 @@ public sealed class Certificate : AggregateRoot<Guid>
         string vaultKeyPath,
         DateTimeOffset expiresAt,
         string? ownerUserName = null,
-        string? ownerEmail = null) : base(id)
+        string? ownerEmail = null,
+        bool neverExpires = false,
+        bool isDefault = false) : base(id)
     {
         if (string.IsNullOrWhiteSpace(userId))
             throw new ArgumentException("UserId cannot be empty.", nameof(userId));
@@ -58,6 +62,14 @@ public sealed class Certificate : AggregateRoot<Guid>
         if (string.IsNullOrWhiteSpace(vaultKeyPath))
             throw new ArgumentException("VaultKeyPath cannot be empty.", nameof(vaultKeyPath));
 
+        if (isDefault && !neverExpires)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertDefaultMustNotExpire,
+                "Only non-expiring certificates can be set as default.",
+                400);
+        }
+
         UserId = userId.Trim();
         OwnerUserName = string.IsNullOrWhiteSpace(ownerUserName) ? null : ownerUserName.Trim();
         OwnerEmail = string.IsNullOrWhiteSpace(ownerEmail) ? null : ownerEmail.Trim();
@@ -67,8 +79,10 @@ public sealed class Certificate : AggregateRoot<Guid>
         PublicKeyPem = publicKeyPem.Trim();
         VaultKeyPath = vaultKeyPath.Trim();
         Status = CertificateStatusType.Active;
+        NeverExpires = neverExpires;
+        IsDefault = isDefault;
         CreatedAt = DateTimeOffset.UtcNow;
-        ExpiresAt = expiresAt;
+        ExpiresAt = neverExpires ? CertificateConsts.NeverExpiresUtc : expiresAt;
     }
 
     /// <summary>
@@ -95,7 +109,40 @@ public sealed class Certificate : AggregateRoot<Guid>
         }
 
         Status = CertificateStatusType.Revoked;
+        IsDefault = false;
         Revocation = new RevocationInfo(DateTimeOffset.UtcNow, invalidatedFrom, reason);
+    }
+
+    /// <summary>
+    /// Marks this certificate as the user's default signing certificate.
+    /// </summary>
+    public void MarkAsDefault()
+    {
+        if (Status != CertificateStatusType.Active)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertInactive,
+                "Only active certificates can be set as default.",
+                400);
+        }
+
+        if (!NeverExpires)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertDefaultMustNotExpire,
+                "Only non-expiring certificates can be set as default.",
+                400);
+        }
+
+        IsDefault = true;
+    }
+
+    /// <summary>
+    /// Clears the default flag from this certificate.
+    /// </summary>
+    public void UnmarkAsDefault()
+    {
+        IsDefault = false;
     }
 
     /// <summary>
@@ -103,9 +150,10 @@ public sealed class Certificate : AggregateRoot<Guid>
     /// </summary>
     public void CheckAndMarkExpired()
     {
-        if (Status == CertificateStatusType.Active && DateTimeOffset.UtcNow >= ExpiresAt)
+        if (!NeverExpires && Status == CertificateStatusType.Active && DateTimeOffset.UtcNow >= ExpiresAt)
         {
             Status = CertificateStatusType.Expired;
+            IsDefault = false;
         }
     }
 }

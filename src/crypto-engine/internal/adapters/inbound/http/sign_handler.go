@@ -77,11 +77,18 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 	reason := strings.TrimSpace(r.FormValue("reason"))
 	location := strings.TrimSpace(r.FormValue("location"))
 
+	var apiKeyIdPtr *string
+	if rawKeyId, ok := r.Context().Value(ApiKeyIDContextKey).(string); ok && strings.TrimSpace(rawKeyId) != "" {
+		trimmed := strings.TrimSpace(rawKeyId)
+		apiKeyIdPtr = &trimmed
+	}
+
 	input := domain.SignPdfInput{
 		FileContent:   fileBytes,
 		FileName:      header.Filename,
 		UserID:        userId,
 		CertificateID: certId,
+		ApiKeyID:      apiKeyIdPtr,
 		Reason:        reason,
 		Location:      location,
 	}
@@ -162,10 +169,17 @@ func (h *SignHandler) HandleSignJson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var apiKeyIdPtr *string
+	if rawKeyId, ok := r.Context().Value(ApiKeyIDContextKey).(string); ok && strings.TrimSpace(rawKeyId) != "" {
+		trimmed := strings.TrimSpace(rawKeyId)
+		apiKeyIdPtr = &trimmed
+	}
+
 	input := domain.SignJsonInput{
 		Payload:       payloadBytes,
 		UserID:        userId,
 		CertificateID: req.CertificateID,
+		ApiKeyID:      apiKeyIdPtr,
 	}
 
 	output, err := h.signingUseCase.SignJson(r.Context(), input)

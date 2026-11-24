@@ -60,7 +60,7 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 	if certId != nil && strings.TrimSpace(*certId) != "" {
 		query = `
 			SELECT id, user_id, subject_name, serial_number, algorithm, public_key_pem, 
-			       vault_key_path, status, expires_at, revoked_at, invalidated_from, revoked_reason
+			       vault_key_path, status, is_default, never_expires, expires_at, revoked_at, invalidated_from, revoked_reason
 			FROM certificates
 			WHERE id = $1 AND user_id = $2
 		`
@@ -68,10 +68,10 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 	} else {
 		query = `
 			SELECT id, user_id, subject_name, serial_number, algorithm, public_key_pem, 
-			       vault_key_path, status, expires_at, revoked_at, invalidated_from, revoked_reason
+			       vault_key_path, status, is_default, never_expires, expires_at, revoked_at, invalidated_from, revoked_reason
 			FROM certificates
-			WHERE user_id = $1 AND status = 'ACTIVE' AND expires_at > NOW()
-			ORDER BY created_at DESC
+			WHERE user_id = $1 AND status = 'ACTIVE' AND (never_expires = TRUE OR expires_at > NOW())
+			ORDER BY is_default DESC, created_at DESC
 			LIMIT 1
 		`
 		args = []any{userId}
@@ -88,6 +88,8 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 		&cert.PublicKeyPEM,
 		&cert.VaultKeyPath,
 		&cert.Status,
+		&cert.IsDefault,
+		&cert.NeverExpires,
 		&cert.ExpiresAt,
 		&cert.RevokedAt,
 		&cert.InvalidatedFrom,
@@ -113,7 +115,7 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 func (r *PgxDocumentRepository) GetCertificateById(ctx context.Context, certId string) (*domain.CertificateEntity, error) {
 	query := `
 		SELECT id, user_id, subject_name, serial_number, algorithm, public_key_pem, 
-		       vault_key_path, status, expires_at, revoked_at, invalidated_from, revoked_reason
+		       vault_key_path, status, is_default, never_expires, expires_at, revoked_at, invalidated_from, revoked_reason
 		FROM certificates
 		WHERE id = $1
 	`
@@ -129,6 +131,8 @@ func (r *PgxDocumentRepository) GetCertificateById(ctx context.Context, certId s
 		&cert.PublicKeyPEM,
 		&cert.VaultKeyPath,
 		&cert.Status,
+		&cert.IsDefault,
+		&cert.NeverExpires,
 		&cert.ExpiresAt,
 		&cert.RevokedAt,
 		&cert.InvalidatedFrom,
