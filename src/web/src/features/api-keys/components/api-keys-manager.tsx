@@ -127,6 +127,9 @@ export function ApiKeysManager() {
           <p className={uiStyles.typography.bodyMuted}>
             {t.dashboard.apiKeys.subtitle}
           </p>
+          <p className="text-xs text-zinc-400">
+            {t.dashboard.apiKeys.integrationNote}
+          </p>
         </div>
 
         <button

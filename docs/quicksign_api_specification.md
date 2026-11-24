@@ -71,7 +71,9 @@ Khi xảy ra lỗi (HTTP Status $4\text{xx}$ hoặc $5\text{xx}$), tất cả c�
 | **II** | **Chứng Thư Số** | `/api/v1/certificates` | `GET` | Đã có (.NET) | Danh sách chứng thư số của tôi |
 | | | `/api/v1/certificates/{id}` | `GET` | Đã có (.NET) | Chi tiết một chứng thư số theo GUID ID |
 | | | `/api/v1/certificates` | `POST` | Đã có (.NET) | Cấp mới chứng thư số (RSA/ECDSA) |
-| | | `/api/v1/certificates/{id}/revoke` | `PUT` | Đã có (.NET) | Thu hồi chứng thư số |
+| | | `/api/v1/certificates/{id}/revoke` | `PUT` | Đã có (.NET) | Thu hồi chứng thư số (chặn user thu hồi trực tiếp cert mặc định) |
+| | | `/api/v1/certificates/{id}/set-default` | `PUT` | Đã có (.NET) | Đặt chứng thư không hết hạn làm mặc định |
+| | | `/api/v1/certificates/{id}/rotate` | `POST` | Đã có (.NET) | Xoay vòng chứng thư mặc định (cấp mới không hết hạn & thu hồi cert cũ nguyên tử) |
 | **III** | **API Keys** | `/api/v1/api-keys` | `GET` | Đã có (.NET) | Danh sách API Key của tôi |
 | | | `/api/v1/api-keys` | `POST` | Đã có (.NET) | Tạo mới API Key tích hợp |
 | | | `/api/v1/api-keys/{id}` | `DELETE` | Đã có (.NET) | Vô hiệu hóa / Xóa API Key |
@@ -265,7 +267,9 @@ Mảng danh sách các chứng thư số (`Array of CertificateResponseDto`).
 | :--- | :--- | :---: | :--- | :--- |
 | `subjectName` | `string` | **Required** | Tối đa 255 ký tự, không rỗng | Tên chủ thể chứng thư (VD: `CN=Tên Doanh Nghiệp, C=VN`) |
 | `algorithm` | `integer` (Enum) | **Required** | `1` = `Rsa2048`, `2` = `EcdsaP256`. Mặc định: `1` | Thuật toán mật mã sử dụng để sinh cặp khóa |
-| `validityDays` | `integer` | **Required** | Giá trị từ `1` đến `3650` ngày. Mặc định: `365` | Thời hạn hiệu lực của chứng thư (tối đa 10 năm) |
+| `validityDays` | `integer` | **Required** | Giá trị từ `1` đến `3650` ngày. Mặc định: `365` (bị bỏ qua nếu `neverExpires = true`) | Thời hạn hiệu lực của chứng thư (tối đa 10 năm) |
+| `neverExpires` | `boolean` | *Optional* | Mặc định: `false`. Nếu `true`, `expiresAt` dùng mốc RFC 5280 `9999-12-31T23:59:59Z` | Đánh dấu chứng thư không hết hạn |
+| `isDefault` | `boolean` | *Optional* | Mặc định: `false`. Chỉ hợp lệ khi `neverExpires = true` | Đặt làm chứng thư mặc định ngay sau khi cấp |
 
 *Ví dụ Request Body:*
 ```json
@@ -313,6 +317,41 @@ Mảng danh sách các chứng thư số (`Array of CertificateResponseDto`).
 ```
 
 #### Response Thành Công (HTTP 204 No Content)
+
+---
+
+### 3.5. Đặt Chứng Thư Mặc Định (Set Default Certificate)
+* **URL:** `/api/v1/certificates/{id}/set-default`
+* **Method:** `PUT`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Chỉ áp dụng cho chứng thư đang `ACTIVE` và có `neverExpires = true`. Thao tác gỡ cờ mặc định cũ và gắn cờ mới diễn ra trong 1 PostgreSQL transaction để đảm bảo an toàn Partial Unique Index `uq_certificates_user_default`.
+* **Response Thành Công (`200 OK`):** `CertificateResponseDto` với `isDefault = true`.
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_DEFAULT_MUST_NOT_EXPIRE` (400).
+
+---
+
+### 3.6. Xoay Vòng Chứng Thư Mặc Định (Rotate Default Certificate)
+* **URL:** `/api/v1/certificates/{id}/rotate`
+* **Method:** `POST`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Dùng khi người dùng nghi ngờ lộ khóa hoặc cần thay khóa định kỳ cho chứng thư mặc định. Hệ thống cấp mới 1 chứng thư không hết hạn (`isDefault = true`, miễn trừ quota 5/5) và đánh dấu `REVOKED` cho chứng thư mặc định cũ trong cùng 1 transaction, sau đó best-effort xóa private key cũ khỏi Vault nhưng giữ lại `public_key_pem` trong PostgreSQL để xác minh tài liệu đã ký trong quá khứ.
+
+#### Request Body
+| Tên Trường | Kiểu Dữ Liệu | Bắt Buộc? | Mô Tả |
+| :--- | :--- | :---: | :--- |
+| `invalidatedFrom` | `string?` (ISO8601) | *Optional* | Thời điểm bắt đầu mất hiệu lực (có thể lùi về mốc nghi ngờ lộ khóa) |
+| `reason` | `string?` | *Optional* | Lý do xoay vòng |
+| `algorithm` | `integer?` | *Optional* | `1` (`Rsa2048`) hoặc `2` (`EcdsaP256`); mặc định giữ nguyên chuẩn cũ |
+| `subjectName` | `string?` | *Optional* | Tên chủ thể mới; mặc định giữ nguyên tên cũ |
+
+#### Response Thành Công (`200 OK`)
+```json
+{
+  "revokedCertificateId": "00000000-0000-0000-0000-000000000000",
+  "newDefaultCertificate": { "...": "CertificateResponseDto (isDefault: true, neverExpires: true)" }
+}
+```
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_NOT_DEFAULT` (400), `INVALID_REVOCATION_TIMESTAMP` (400), `DATABASE_ERROR` (500).
 Phản hồi không có nội dung body (Status 204). Chứng thư chuyển trạng thái `Revoked` (`status: 3`) và cache trên Redis bị xóa ngay lập tức.
 
 #### Mã Lỗi Thường Gặp
@@ -415,6 +454,41 @@ Mảng danh sách các API Key (`Array of ApiKeyItemDto`). Khóa bí mật đã 
 | `id` | `string` (UUID) | **Required** | GUID định danh của API Key cần xóa/thu hồi |
 
 #### Response Thành Công (HTTP 204 No Content)
+
+---
+
+### 3.5. Đặt Chứng Thư Mặc Định (Set Default Certificate)
+* **URL:** `/api/v1/certificates/{id}/set-default`
+* **Method:** `PUT`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Chỉ áp dụng cho chứng thư đang `ACTIVE` và có `neverExpires = true`. Thao tác gỡ cờ mặc định cũ và gắn cờ mới diễn ra trong 1 PostgreSQL transaction để đảm bảo an toàn Partial Unique Index `uq_certificates_user_default`.
+* **Response Thành Công (`200 OK`):** `CertificateResponseDto` với `isDefault = true`.
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_DEFAULT_MUST_NOT_EXPIRE` (400).
+
+---
+
+### 3.6. Xoay Vòng Chứng Thư Mặc Định (Rotate Default Certificate)
+* **URL:** `/api/v1/certificates/{id}/rotate`
+* **Method:** `POST`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Dùng khi người dùng nghi ngờ lộ khóa hoặc cần thay khóa định kỳ cho chứng thư mặc định. Hệ thống cấp mới 1 chứng thư không hết hạn (`isDefault = true`, miễn trừ quota 5/5) và đánh dấu `REVOKED` cho chứng thư mặc định cũ trong cùng 1 transaction, sau đó best-effort xóa private key cũ khỏi Vault nhưng giữ lại `public_key_pem` trong PostgreSQL để xác minh tài liệu đã ký trong quá khứ.
+
+#### Request Body
+| Tên Trường | Kiểu Dữ Liệu | Bắt Buộc? | Mô Tả |
+| :--- | :--- | :---: | :--- |
+| `invalidatedFrom` | `string?` (ISO8601) | *Optional* | Thời điểm bắt đầu mất hiệu lực (có thể lùi về mốc nghi ngờ lộ khóa) |
+| `reason` | `string?` | *Optional* | Lý do xoay vòng |
+| `algorithm` | `integer?` | *Optional* | `1` (`Rsa2048`) hoặc `2` (`EcdsaP256`); mặc định giữ nguyên chuẩn cũ |
+| `subjectName` | `string?` | *Optional* | Tên chủ thể mới; mặc định giữ nguyên tên cũ |
+
+#### Response Thành Công (`200 OK`)
+```json
+{
+  "revokedCertificateId": "00000000-0000-0000-0000-000000000000",
+  "newDefaultCertificate": { "...": "CertificateResponseDto (isDefault: true, neverExpires: true)" }
+}
+```
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_NOT_DEFAULT` (400), `INVALID_REVOCATION_TIMESTAMP` (400), `DATABASE_ERROR` (500).
 Phản hồi không có nội dung body (Status 204). Key bị vô hiệu hóa ngay trong PostgreSQL và bản ghi cache `qs_key:{hash}` trên Redis bị xóa tức thì.
 
 #### Mã Lỗi Thường Gặp
@@ -646,6 +720,41 @@ Toàn bộ các endpoint trong nhóm này bắt buộc người dùng phải có
 ```
 
 #### Response Thành Công (HTTP 204 No Content)
+
+---
+
+### 3.5. Đặt Chứng Thư Mặc Định (Set Default Certificate)
+* **URL:** `/api/v1/certificates/{id}/set-default`
+* **Method:** `PUT`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Chỉ áp dụng cho chứng thư đang `ACTIVE` và có `neverExpires = true`. Thao tác gỡ cờ mặc định cũ và gắn cờ mới diễn ra trong 1 PostgreSQL transaction để đảm bảo an toàn Partial Unique Index `uq_certificates_user_default`.
+* **Response Thành Công (`200 OK`):** `CertificateResponseDto` với `isDefault = true`.
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_DEFAULT_MUST_NOT_EXPIRE` (400).
+
+---
+
+### 3.6. Xoay Vòng Chứng Thư Mặc Định (Rotate Default Certificate)
+* **URL:** `/api/v1/certificates/{id}/rotate`
+* **Method:** `POST`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Dùng khi người dùng nghi ngờ lộ khóa hoặc cần thay khóa định kỳ cho chứng thư mặc định. Hệ thống cấp mới 1 chứng thư không hết hạn (`isDefault = true`, miễn trừ quota 5/5) và đánh dấu `REVOKED` cho chứng thư mặc định cũ trong cùng 1 transaction, sau đó best-effort xóa private key cũ khỏi Vault nhưng giữ lại `public_key_pem` trong PostgreSQL để xác minh tài liệu đã ký trong quá khứ.
+
+#### Request Body
+| Tên Trường | Kiểu Dữ Liệu | Bắt Buộc? | Mô Tả |
+| :--- | :--- | :---: | :--- |
+| `invalidatedFrom` | `string?` (ISO8601) | *Optional* | Thời điểm bắt đầu mất hiệu lực (có thể lùi về mốc nghi ngờ lộ khóa) |
+| `reason` | `string?` | *Optional* | Lý do xoay vòng |
+| `algorithm` | `integer?` | *Optional* | `1` (`Rsa2048`) hoặc `2` (`EcdsaP256`); mặc định giữ nguyên chuẩn cũ |
+| `subjectName` | `string?` | *Optional* | Tên chủ thể mới; mặc định giữ nguyên tên cũ |
+
+#### Response Thành Công (`200 OK`)
+```json
+{
+  "revokedCertificateId": "00000000-0000-0000-0000-000000000000",
+  "newDefaultCertificate": { "...": "CertificateResponseDto (isDefault: true, neverExpires: true)" }
+}
+```
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_NOT_DEFAULT` (400), `INVALID_REVOCATION_TIMESTAMP` (400), `DATABASE_ERROR` (500).
 Phản hồi không có nội dung body (Status 204).
 
 ---

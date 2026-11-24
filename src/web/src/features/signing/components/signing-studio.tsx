@@ -241,6 +241,7 @@ export function SigningStudio() {
                 {certs.map((c) => (
                   <option key={c.id} value={c.id} className="bg-[#0B0C10]">
                     {c.subjectName}
+                    {c.isDefault ? ` ${t.dashboard.sign.form.defaultTag}` : ""}
                   </option>
                 ))}
               </select>

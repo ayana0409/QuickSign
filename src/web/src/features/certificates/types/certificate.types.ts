@@ -12,6 +12,8 @@ export interface CertificateResponseDto {
   publicKeyPem: string;
   vaultKeyPath: string;
   status: CertificateStatusType;
+  isDefault: boolean;
+  neverExpires: boolean;
   revokedAt?: string | null;
   invalidatedFrom?: string | null;
   revokedReason?: string | null;
@@ -23,9 +25,23 @@ export interface IssueCertificateRequestDto {
   subjectName: string;
   algorithm: KeyAlgorithmType;
   validityDays: number;
+  neverExpires?: boolean;
+  isDefault?: boolean;
 }
 
 export interface RevokeCertificateRequestDto {
   invalidatedFrom?: string | null;
   reason?: string | null;
+}
+
+export interface RotateCertificateRequestDto {
+  invalidatedFrom?: string | null;
+  reason?: string | null;
+  algorithm?: KeyAlgorithmType | null;
+  subjectName?: string | null;
+}
+
+export interface RotateCertificateResponseDto {
+  revokedCertificateId: string;
+  newDefaultCertificate: CertificateResponseDto;
 }

@@ -2,8 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  ArrowsClockwise,
   CaretDown,
   Certificate,
+  CheckCircle,
   CircleNotch,
   Plus,
   Prohibit,
@@ -35,8 +37,22 @@ export function CertificatesManager() {
   const [subjectName, setSubjectName] = useState("");
   const [algorithm, setAlgorithm] = useState<KeyAlgorithmType>(1);
   const [validityDays, setValidityDays] = useState("365");
+  const [neverExpires, setNeverExpires] = useState(false);
+  const [isDefaultOnIssue, setIsDefaultOnIssue] = useState(false);
   const [issueError, setIssueError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
+
+  // Set default state
+  const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Rotate modal state
+  const [rotateTarget, setRotateTarget] = useState<CertificateResponseDto | null>(null);
+  const [rotateInvalidatedFrom, setRotateInvalidatedFrom] = useState("");
+  const [rotateReason, setRotateReason] = useState("");
+  const [rotateAlgorithm, setRotateAlgorithm] = useState<"" | KeyAlgorithmType>("");
+  const [rotateError, setRotateError] = useState<string | null>(null);
+  const [rotating, setRotating] = useState(false);
 
   // Revoke modal state
   const [revokeTarget, setRevokeTarget] = useState<CertificateResponseDto | null>(null);
@@ -75,7 +91,7 @@ export function CertificatesManager() {
     }
 
     const days = Number(validityDays);
-    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+    if (!neverExpires && (!Number.isInteger(days) || days < 1 || days > 3650)) {
       setIssueError(t.dashboard.certificates.issueModal.validityInvalid);
       return;
     }
@@ -85,16 +101,59 @@ export function CertificatesManager() {
       await certificateService.issueCertificate({
         subjectName: subjectName.trim(),
         algorithm,
-        validityDays: days,
+        validityDays: neverExpires ? 365 : days,
+        neverExpires,
+        isDefault: neverExpires && isDefaultOnIssue,
       });
       setIssueOpen(false);
       setSubjectName("");
       setValidityDays("365");
+      setNeverExpires(false);
+      setIsDefaultOnIssue(false);
       await loadCertificates();
     } catch (err) {
       setIssueError(mapErrorMessage(err, t.errors));
     } finally {
       setIssuing(false);
+    }
+  };
+
+  const handleSetDefault = async (certId: string) => {
+    setActionError(null);
+    setSettingDefaultId(certId);
+    try {
+      await certificateService.setDefaultCertificate(certId);
+      await loadCertificates();
+    } catch (err) {
+      setActionError(mapErrorMessage(err, t.errors));
+    } finally {
+      setSettingDefaultId(null);
+    }
+  };
+
+  const handleRotate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rotateTarget) return;
+    setRotateError(null);
+    setRotating(true);
+
+    try {
+      await certificateService.rotateDefaultCertificate(rotateTarget.id, {
+        invalidatedFrom: rotateInvalidatedFrom
+          ? new Date(rotateInvalidatedFrom).toISOString()
+          : null,
+        reason: rotateReason.trim() || null,
+        algorithm: rotateAlgorithm === "" ? null : rotateAlgorithm,
+      });
+      setRotateTarget(null);
+      setRotateInvalidatedFrom("");
+      setRotateReason("");
+      setRotateAlgorithm("");
+      await loadCertificates();
+    } catch (err) {
+      setRotateError(mapErrorMessage(err, t.errors));
+    } finally {
+      setRotating(false);
     }
   };
 
@@ -183,6 +242,13 @@ export function CertificatesManager() {
         </div>
       )}
 
+      {actionError && (
+        <div className={uiStyles.alert.error} role="alert">
+          <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       {!loading && loadError === null && certs.length === 0 && (
         <EmptyState
           icon={<Certificate size={24} weight="light" />}
@@ -220,6 +286,16 @@ export function CertificatesManager() {
                         <span className={badgeClass}>
                           {t.dashboard.certificates.statuses[cert.status]}
                         </span>
+                        {cert.isDefault && (
+                          <span className={uiStyles.badge.emerald}>
+                            {t.dashboard.certificates.defaultBadge}
+                          </span>
+                        )}
+                        {cert.neverExpires && (
+                          <span className={uiStyles.badge.zinc}>
+                            {t.dashboard.certificates.neverExpiresBadge}
+                          </span>
+                        )}
                         <span className={uiStyles.badge.zinc}>
                           {t.dashboard.certificates.algorithms[cert.algorithm]}
                         </span>
@@ -230,17 +306,49 @@ export function CertificatesManager() {
                     </div>
 
                     {cert.status === 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRevokeError(null);
-                          setRevokeTarget(cert);
-                        }}
-                        className={uiStyles.button.dangerPill}
-                      >
-                        <Prohibit size={15} weight="light" />
-                        <span>{t.dashboard.certificates.revokeModal.title}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {!cert.isDefault && cert.neverExpires && (
+                          <button
+                            type="button"
+                            disabled={settingDefaultId === cert.id}
+                            onClick={() => void handleSetDefault(cert.id)}
+                            className={uiStyles.button.ghostPill}
+                          >
+                            <CheckCircle size={15} weight="light" />
+                            <span>
+                              {settingDefaultId === cert.id
+                                ? t.dashboard.certificates.settingDefault
+                                : t.dashboard.certificates.setDefaultButton}
+                            </span>
+                          </button>
+                        )}
+                        {cert.isDefault ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRotateError(null);
+                              setRotateAlgorithm("");
+                              setRotateTarget(cert);
+                            }}
+                            className={uiStyles.button.ghostPill}
+                          >
+                            <ArrowsClockwise size={15} weight="light" />
+                            <span>{t.dashboard.certificates.rotateButton}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRevokeError(null);
+                              setRevokeTarget(cert);
+                            }}
+                            className={uiStyles.button.dangerPill}
+                          >
+                            <Prohibit size={15} weight="light" />
+                            <span>{t.dashboard.certificates.revokeModal.title}</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -258,7 +366,9 @@ export function CertificatesManager() {
                         {t.dashboard.certificates.fields.expiresAt}
                       </p>
                       <p className="mt-1 text-xs sm:text-sm text-zinc-200">
-                        {formatDate(cert.expiresAt)}
+                        {cert.neverExpires
+                          ? t.dashboard.certificates.fields.neverExpiresValue
+                          : formatDate(cert.expiresAt)}
                       </p>
                     </div>
                     {cert.revokedAt && (
@@ -371,15 +481,43 @@ export function CertificatesManager() {
             </select>
           </div>
 
-          <FormField
-            label={t.dashboard.certificates.issueModal.validityLabel}
-            type="number"
-            min={1}
-            max={3650}
-            value={validityDays}
-            onChange={(e) => setValidityDays(e.target.value)}
-            disabled={issuing}
-          />
+          <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={neverExpires}
+              disabled={issuing}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setNeverExpires(checked);
+                if (!checked) setIsDefaultOnIssue(false);
+              }}
+              className="h-4 w-4 rounded border-white/20 bg-white/5 accent-emerald-400"
+            />
+            <span>{t.dashboard.certificates.issueModal.neverExpiresLabel}</span>
+          </label>
+
+          {neverExpires ? (
+            <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={isDefaultOnIssue}
+                disabled={issuing}
+                onChange={(e) => setIsDefaultOnIssue(e.target.checked)}
+                className="h-4 w-4 rounded border-white/20 bg-white/5 accent-emerald-400"
+              />
+              <span>{t.dashboard.certificates.issueModal.setDefaultLabel}</span>
+            </label>
+          ) : (
+            <FormField
+              label={t.dashboard.certificates.issueModal.validityLabel}
+              type="number"
+              min={1}
+              max={3650}
+              value={validityDays}
+              onChange={(e) => setValidityDays(e.target.value)}
+              disabled={issuing}
+            />
+          )}
 
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
             <button
@@ -454,6 +592,86 @@ export function CertificatesManager() {
                   : t.dashboard.certificates.revokeModal.submit}
               </span>
             </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Rotate Default Certificate Modal */}
+      <ModalDialog
+        open={Boolean(rotateTarget)}
+        onClose={() => setRotateTarget(null)}
+        title={t.dashboard.certificates.rotateModal.title}
+      >
+        <form onSubmit={handleRotate} className="space-y-4">
+          <div className={uiStyles.alert.warning} role="status">
+            <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+            <span>{t.dashboard.certificates.rotateModal.warning}</span>
+          </div>
+
+          {rotateError && (
+            <div className={uiStyles.alert.error} role="alert">
+              <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+              <span>{rotateError}</span>
+            </div>
+          )}
+
+          <div className={uiStyles.input.wrapper}>
+            <label className={uiStyles.input.label}>
+              {t.dashboard.certificates.rotateModal.algorithmLabel}
+            </label>
+            <select
+              value={rotateAlgorithm}
+              onChange={(e) =>
+                setRotateAlgorithm(
+                  e.target.value === "" ? "" : (Number(e.target.value) as KeyAlgorithmType)
+                )
+              }
+              disabled={rotating}
+              className={uiStyles.input.fieldBase}
+            >
+              <option value="" className="bg-[#0B0C10]">
+                {t.dashboard.certificates.rotateModal.keepCurrentAlgorithm}
+              </option>
+              <option value={1} className="bg-[#0B0C10]">
+                {t.dashboard.certificates.algorithms[1]}
+              </option>
+              <option value={2} className="bg-[#0B0C10]">
+                {t.dashboard.certificates.algorithms[2]}
+              </option>
+            </select>
+          </div>
+
+          <FormField
+            label={t.dashboard.certificates.rotateModal.dateLabel}
+            type="datetime-local"
+            value={rotateInvalidatedFrom}
+            onChange={(e) => setRotateInvalidatedFrom(e.target.value)}
+            disabled={rotating}
+          />
+
+          <FormField
+            label={t.dashboard.certificates.rotateModal.reasonLabel}
+            placeholder={t.dashboard.certificates.rotateModal.reasonPlaceholder}
+            value={rotateReason}
+            onChange={(e) => setRotateReason(e.target.value)}
+            disabled={rotating}
+          />
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setRotateTarget(null)}
+              className={uiStyles.button.ghostPill}
+            >
+              {t.dashboard.certificates.rotateModal.cancel}
+            </button>
+            <IslandButton
+              type="submit"
+              label={t.dashboard.certificates.rotateModal.submit}
+              loadingLabel={t.dashboard.certificates.rotateModal.submitting}
+              isLoading={rotating}
+              className="sm:w-auto"
+            />
           </div>
         </form>
       </ModalDialog>

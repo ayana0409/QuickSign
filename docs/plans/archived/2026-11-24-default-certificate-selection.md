@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-24-DEFAULT-CERTIFICATE-SELECTION`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-24-default-certificate-selection.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa viết code ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai & kiểm thử đầy đủ)*
 * **Thứ Tự Ưu Tiên:** Nên triển khai **trước** `2026-11-24-signing-appearance-and-paper-size.md`.
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Bổ sung `IsDefault` & `NeverExpires` trên Domain Entity `Certificate`, quy ước mốc RFC 5280 `9999-12-31T23:59:59Z` cho chứng thư không hết hạn, Partial Unique Index trên PostgreSQL, EF Core Migration `AddCertificateIsDefaultAndNeverExpires`, cơ chế **Auto-Provisioning** idempotent khi tạo tài khoản/đăng nhập/truy cập lần đầu, chặn thu hồi trực tiếp chứng thư mặc định của user, API `PUT /api/v1/certificates/{id}/set-default` (chỉ nhận chứng thư `NeverExpires = true`), API `POST /api/v1/certificates/{id}/rotate` (xoay vòng nguyên tử trong 1 transaction), và unit tests.
@@ -115,13 +115,13 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (`.NET` Domain & EF Core):** Cập nhật `QuickSignDomainErrorCodes`, `CertificateConsts`, `Certificate`, `ICertificateManager`, `CertificateManager`, `ICertificateRepository`, `IUnitOfWork`, `CertificateConfiguration`, `EfCoreCertificateRepository`, `EfCoreUnitOfWork`; tạo & áp dụng migration `AddCertificateIsDefaultAndNeverExpires`.
-- [ ] **Bước 2 (`.NET` Application & HttpApi):** Cập nhật/tạo DTOs, AutoMapper, triển khai `EnsureDefaultCertificateAsync`, `SetDefaultCertificateAsync`, `RotateDefaultCertificateAsync`, cập nhật `IssueCertificateAsync`, `RevokeCertificateAsync`, `AuthAppService`, `ApiKeyAppService`, `AdminAppService`, và `CertificatesController`.
-- [ ] **Bước 3 (`.NET` Tests & Build):** Bổ sung đầy đủ unit tests trong `CertificateTests` & `CertificateAppServiceTests`; chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
-- [ ] **Bước 4 (`Go` Crypto Engine):** Cập nhật `signing.go`, `verification.go`, `pgx_repository.go`, `sign_handler.go`, `signing_service.go`, `verification_service.go`, và unit/integration tests; chạy `go vet ./...` & `go test -v ./tests/unit/... ./internal/...`.
-- [ ] **Bước 5 (`Next.js` Web Portal):** Cập nhật types, `certificate.service.ts`, `certificates-manager.tsx` (badge, Rotate modal, NeverExpires toggle), `signing-studio.tsx`, `api-keys-manager.tsx`, và `locales/{vi,en}/*`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
-- [ ] **Bước 6 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
+- [x] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (`.NET` Domain & EF Core):** Cập nhật `QuickSignDomainErrorCodes`, `CertificateConsts`, `Certificate`, `ICertificateManager`, `CertificateManager`, `ICertificateRepository`, `IUnitOfWork`, `CertificateConfiguration`, `EfCoreCertificateRepository`, `EfCoreUnitOfWork`; tạo & áp dụng migration `AddCertificateIsDefaultAndNeverExpires`.
+- [x] **Bước 2 (`.NET` Application & HttpApi):** Cập nhật/tạo DTOs, AutoMapper, triển khai `EnsureDefaultCertificateAsync`, `SetDefaultCertificateAsync`, `RotateDefaultCertificateAsync`, cập nhật `IssueCertificateAsync`, `RevokeCertificateAsync`, `AuthAppService`, `ApiKeyAppService`, `AdminAppService`, và `CertificatesController`.
+- [x] **Bước 3 (`.NET` Tests & Build):** Bổ sung đầy đủ unit tests trong `CertificateTests` & `CertificateAppServiceTests`; chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
+- [x] **Bước 4 (`Go` Crypto Engine):** Cập nhật `signing.go`, `verification.go`, `pgx_repository.go`, `sign_handler.go`, `signing_service.go`, `verification_service.go`, và unit/integration tests; chạy `go vet ./...` & `go test -v ./tests/unit/... ./internal/...`.
+- [x] **Bước 5 (`Next.js` Web Portal):** Cập nhật types, `certificate.service.ts`, `certificates-manager.tsx` (badge, Rotate modal, NeverExpires toggle), `signing-studio.tsx`, `api-keys-manager.tsx`, và `locales/{vi,en}/*`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
+- [x] **Bước 6 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
 
 ---
 
