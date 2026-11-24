@@ -19,8 +19,16 @@ import { uiStyles } from "@/styles/ui.styles";
 export default function VerifyPage() {
   const { t } = useTranslation();
   const [mode, setMode] = useState<VerifyMode>("pdf");
-  const { phase, result, error, isChecking, verifyPdf, verifyJws, reset } =
-    useVerification();
+  const {
+    phase,
+    result,
+    verifiedJwsPayload,
+    error,
+    isChecking,
+    verifyPdf,
+    verifyJws,
+    reset,
+  } = useVerification();
 
   const handleModeChange = (nextMode: VerifyMode) => {
     setMode(nextMode);
@@ -63,7 +71,13 @@ export default function VerifyPage() {
           </div>
         )}
 
-        {result && <VerificationResultCard result={result} onReset={reset} />}
+        {result && (
+          <VerificationResultCard
+            result={result}
+            verifiedJwsPayload={verifiedJwsPayload}
+            onReset={reset}
+          />
+        )}
 
         <div className="pt-4 border-t border-white/[0.06]">
           <DocumentCodeForm />

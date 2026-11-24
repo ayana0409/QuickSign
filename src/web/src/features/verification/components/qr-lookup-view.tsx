@@ -105,6 +105,7 @@ export function QrLookupView({ rawCode }: { rawCode: string }) {
 
                   <VerificationResultCard
                     result={fileVerify.result}
+                    verifiedJwsPayload={fileVerify.verifiedJwsPayload}
                     onReset={fileVerify.reset}
                   />
                 </div>

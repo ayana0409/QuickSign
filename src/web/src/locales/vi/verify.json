@@ -20,7 +20,7 @@
     "jws": {
       "label": "Chuỗi dữ liệu đã ký",
       "placeholder": "Dán chuỗi chữ ký hoặc nội dung tệp JSON đã ký tại đây...",
-      "loadFile": "Mở từ tệp (.txt, .json)",
+      "loadFile": "Mở từ tệp (.jws, .txt, .json)",
       "submit": "Kiểm tra ngay",
       "submitting": "Đang đối soát..."
     },
@@ -81,6 +81,14 @@
       "documentCode": "Mã văn bản",
       "hash": "Mã đối chiếu",
       "copy": "Sao chép",
+      "copied": "Đã sao chép"
+    },
+    "signedPayload": {
+      "title": "Nội dung đã được ký xác nhận",
+      "subtitle": "Dữ liệu gốc giải mã từ chữ ký hợp lệ:",
+      "tableView": "Dạng bảng",
+      "jsonView": "JSON gốc",
+      "copy": "Sao chép nội dung",
       "copied": "Đã sao chép"
     },
     "reset": "Kiểm tra văn bản khác"

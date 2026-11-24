@@ -9,18 +9,22 @@ import {
   XCircle,
 } from "@phosphor-icons/react";
 import { CopyButton } from "@/components/ui/copy-button";
+import { VerifiedJwsPayloadBox } from "@/features/verification/components/verified-jws-payload-box";
 import type { VerifyResult } from "@/features/verification/types/verification.types";
+import type { DecodedJwsPayload } from "@/features/verification/utils/jws-input";
 import { getVerificationViewModel } from "@/features/verification/utils/verification-view-model";
 import { useTranslation } from "@/i18n/language-context";
 import { uiStyles } from "@/styles/ui.styles";
 
 interface VerificationResultCardProps {
   result: VerifyResult;
+  verifiedJwsPayload?: DecodedJwsPayload | null;
   onReset?: () => void;
 }
 
 export function VerificationResultCard({
   result,
+  verifiedJwsPayload,
   onReset,
 }: VerificationResultCardProps) {
   const { t, locale } = useTranslation();
@@ -104,6 +108,12 @@ export function VerificationResultCard({
           </p>
         </div>
       </div>
+
+      {result.isValid &&
+        result.validationStatus === "VALID" &&
+        verifiedJwsPayload && (
+          <VerifiedJwsPayloadBox payload={verifiedJwsPayload} />
+        )}
 
       {(result.documentCode || result.sha256Hash) && (
         <details className={uiStyles.detailsDrawer.root}>

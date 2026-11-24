@@ -20,7 +20,7 @@
     "jws": {
       "label": "Signed data string",
       "placeholder": "Paste the signed string or JSON content here...",
-      "loadFile": "Open from file (.txt, .json)",
+      "loadFile": "Open from file (.jws, .txt, .json)",
       "submit": "Verify now",
       "submitting": "Checking..."
     },
@@ -81,6 +81,14 @@
       "documentCode": "Document code",
       "hash": "Reference fingerprint",
       "copy": "Copy",
+      "copied": "Copied"
+    },
+    "signedPayload": {
+      "title": "Verified signed content",
+      "subtitle": "Original data decoded from the valid signature:",
+      "tableView": "Table view",
+      "jsonView": "Raw JSON",
+      "copy": "Copy content",
       "copied": "Copied"
     },
     "reset": "Verify another document"
