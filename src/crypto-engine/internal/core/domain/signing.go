@@ -31,6 +31,7 @@ type SignPdfInput struct {
 	FileName      string
 	UserID        string
 	CertificateID string
+	ApiKeyID      *string
 	Reason        string
 	Location      string
 }
@@ -83,6 +84,7 @@ type SignJsonInput struct {
 	Payload       []byte
 	UserID        string
 	CertificateID string
+	ApiKeyID      *string
 }
 
 // Validate checks that the JSON signing input satisfies invariants.

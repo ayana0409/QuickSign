@@ -77,6 +77,8 @@ type CertificateEntity struct {
 	PublicKeyPEM     string
 	VaultKeyPath     string
 	Status           string // ACTIVE, REVOKED, EXPIRED
+	IsDefault        bool
+	NeverExpires     bool
 	ExpiresAt        time.Time
 	RevokedAt        *time.Time
 	InvalidatedFrom  *time.Time

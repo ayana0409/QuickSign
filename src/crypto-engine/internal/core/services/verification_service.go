@@ -133,7 +133,7 @@ func (s *VerificationService) verifyPdf(ctx context.Context, input domain.Verify
 		} else if cert.InvalidatedFrom != nil && sigData.SigningTime.After(*cert.InvalidatedFrom) {
 			valStatus = domain.StatusCertRevoked
 			isValid = false
-		} else if sigData.SigningTime.After(cert.ExpiresAt) {
+		} else if !cert.NeverExpires && sigData.SigningTime.After(cert.ExpiresAt) {
 			valStatus = domain.StatusCertExpiredAtSigning
 			isValid = false
 		} else {
@@ -241,7 +241,7 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 	} else if cert.InvalidatedFrom != nil && doc.CreatedAt.After(*cert.InvalidatedFrom) {
 		valStatus = domain.StatusCertRevoked
 		isValid = false
-	} else if doc.CreatedAt.After(cert.ExpiresAt) {
+	} else if !cert.NeverExpires && doc.CreatedAt.After(cert.ExpiresAt) {
 		valStatus = domain.StatusCertExpiredAtSigning
 		isValid = false
 	} else {
