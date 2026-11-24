@@ -69,6 +69,22 @@ public sealed class CertificateConfiguration : IEntityTypeConfiguration<Certific
             .HasMaxLength(20)
             .IsRequired();
 
+        builder.Property(x => x.IsDefault)
+            .HasColumnName("is_default")
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(x => x.NeverExpires)
+            .HasColumnName("never_expires")
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        // Ensure at most one active default certificate exists per user at the database level
+        builder.HasIndex(x => x.UserId)
+            .HasDatabaseName("uq_certificates_user_default")
+            .IsUnique()
+            .HasFilter("is_default = true AND status = 'ACTIVE'");
+
         builder.Property(x => x.ExpiresAt)
             .HasColumnName("expires_at")
             .IsRequired();

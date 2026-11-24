@@ -108,6 +108,18 @@ namespace QuickSign.EntityFrameworkCore.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<bool>("IsDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_default");
+
+                    b.Property<bool>("NeverExpires")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("never_expires");
+
                     b.Property<string>("OwnerEmail")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -158,7 +170,10 @@ namespace QuickSign.EntityFrameworkCore.Migrations
                     b.HasIndex("SerialNumber")
                         .IsUnique();
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_certificates_user_default")
+                        .HasFilter("is_default = true AND status = 'ACTIVE'");
 
                     b.ToTable("certificates", (string)null);
                 });

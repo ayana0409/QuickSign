@@ -34,7 +34,10 @@ This document is the **Single Source of Truth (SSOT)** for all application and d
 | `CERT_KEYGEN_FAILED` | `500` | `.NET` / `Go` | Cryptographic key pair generation or Vault storage failed | Khởi tạo cặp khóa mật mã thất bại. Vui lòng thử lại. | Failed to generate cryptographic key pair. Please try again. |
 | `CERT_REVOKED_AT_SIGNING` | `422` | `Go` | Certificate was revoked prior to the signing timestamp | Chứng thư số đã bị thu hồi trước thời điểm ký. | The certificate was revoked prior to signing. |
 | `CERT_EXPIRED_AT_SIGNING` | `422` | `Go` | Certificate had expired prior to the signing timestamp | Chứng thư số đã hết hạn trước thời điểm ký. | The certificate had expired prior to signing. |
-| `CERT_INACTIVE` | `422` | `Go` | Certificate is not in `ACTIVE` state | Chứng thư số hiện không ở trạng thái hoạt động. | The certificate is not in an active state. |
+| `CERT_INACTIVE` | `400` / `422` | `.NET` / `Go` | Certificate is not in `ACTIVE` state | Chứng thư số hiện không ở trạng thái hoạt động. | The certificate is not in an active state. |
+| `CERT_DEFAULT_MUST_NOT_EXPIRE` | `400` | `.NET` | Attempted to set an expiring certificate as default | Chỉ chứng thư không hết hạn mới được đặt làm mặc định. | Only non-expiring certificates can be set as default. |
+| `CERT_DEFAULT_CANNOT_REVOKE` | `400` | `.NET` | User attempted to directly revoke the active default certificate | Không thể thu hồi trực tiếp chứng thư mặc định. Hãy dùng tính năng Xoay vòng hoặc chọn chứng thư mặc định khác trước. | Default certificate cannot be revoked directly. Please rotate it or set another non-expiring certificate as default first. |
+| `CERT_NOT_DEFAULT` | `400` | `.NET` | Rotation endpoint invoked on a non-default certificate | Thao tác xoay vòng chỉ áp dụng cho chứng thư đang là mặc định. | Rotation is only available for the current default certificate. |
 | **SIGNING & VERIFICATION** | | | | | |
 | `INVALID_PDF_FORMAT` | `400` | `Go` | Uploaded file is empty, corrupted, or not a valid PDF | Tệp tải lên không phải là định dạng PDF hợp lệ. | The uploaded file is not a valid PDF document. |
 | `INVALID_JSON_PAYLOAD` | `400` | `Go` | Payload is not valid JSON for JWS signing | Dữ liệu gửi lên không đúng định dạng JSON chuẩn. | The payload is not valid JSON data. |

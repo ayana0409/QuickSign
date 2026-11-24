@@ -24,4 +24,9 @@ public static class CertificateConsts
     /// Business rule constraint: A user is limited to a maximum of 5 active certificates concurrently.
     /// </summary>
     public const int MaxActiveCertificatesPerUser = 5;
+
+    /// <summary>
+    /// RFC 5280 §4.1.2.5 standard GeneralizedTime sentinel representing a certificate with no well-defined expiration date.
+    /// </summary>
+    public static readonly DateTimeOffset NeverExpiresUtc = new(9999, 12, 31, 23, 59, 59, TimeSpan.Zero);
 }
