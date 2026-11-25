@@ -106,10 +106,8 @@ func (s *KeyGenService) GenerateKeyPair(ctx context.Context, meta domain.Certifi
 	}
 
 	certTemplate := x509.Certificate{
-		SerialNumber: serialNumber,
-		Subject: pkix.Name{
-			CommonName: meta.SubjectName,
-		},
+		SerialNumber:          serialNumber,
+		Subject:               parseSubjectToPkixName(meta.SubjectName),
 		NotBefore:             meta.ValidFrom,
 		NotAfter:              meta.ExpiresAt,
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
@@ -168,3 +166,62 @@ func (s *KeyGenService) DeleteKeyPair(ctx context.Context, vaultKeyPath string) 
 
 // Ensure interface compliance at compile time.
 var _ ports.KeyGenerationUseCase = (*KeyGenService)(nil)
+
+// parseSubjectToPkixName parses an RFC 4514 style Distinguished Name (e.g. "CN=thuan, O=QuickSign, C=VN")
+// into structured X.509 pkix.Name fields. Plain display names without RDN keys fall back to CommonName.
+func parseSubjectToPkixName(raw string) pkix.Name {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return pkix.Name{}
+	}
+
+	var name pkix.Name
+	matchedAny := false
+
+	for _, part := range strings.Split(trimmed, ",") {
+		segment := strings.TrimSpace(part)
+		eqIdx := strings.Index(segment, "=")
+		if eqIdx <= 0 {
+			continue
+		}
+
+		key := strings.ToUpper(strings.TrimSpace(segment[:eqIdx]))
+		val := strings.TrimSpace(segment[eqIdx+1:])
+		if val == "" {
+			continue
+		}
+
+		switch key {
+		case "CN":
+			name.CommonName = val
+			matchedAny = true
+		case "O":
+			name.Organization = append(name.Organization, val)
+			matchedAny = true
+		case "OU":
+			name.OrganizationalUnit = append(name.OrganizationalUnit, val)
+			matchedAny = true
+		case "C":
+			name.Country = append(name.Country, val)
+			matchedAny = true
+		case "L":
+			name.Locality = append(name.Locality, val)
+			matchedAny = true
+		case "ST", "S":
+			name.Province = append(name.Province, val)
+			matchedAny = true
+		}
+	}
+
+	if !matchedAny {
+		return pkix.Name{CommonName: trimmed}
+	}
+	if name.CommonName == "" {
+		if len(name.Organization) > 0 {
+			name.CommonName = name.Organization[0]
+		} else {
+			name.CommonName = trimmed
+		}
+	}
+	return name
+}

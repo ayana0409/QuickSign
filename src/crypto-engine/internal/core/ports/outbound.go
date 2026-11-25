@@ -21,8 +21,8 @@ type VaultKeyStorePort interface {
 
 // PdfCryptoPort defines the outbound port for PDF PAdES signing and signature extraction.
 type PdfCryptoPort interface {
-	// SignPdfPades signs an existing PDF with detached CMS PKCS#7 signature and embeds a QR code.
-	SignPdfPades(pdfBytes []byte, privKey any, certDER []byte, docCode string, qrUrl string, reason, location string) ([]byte, string, error)
+	// SignPdfPades signs an existing PDF with detached CMS PKCS#7 signature using the configured visual appearance.
+	SignPdfPades(pdfBytes []byte, privKey any, certDER []byte, docCode string, qrUrl string, reason, location string, appearance domain.SigningAppearanceConfig) ([]byte, string, error)
 
 	// VerifyPdfPades parses and validates the PAdES signature embedded in the PDF byte stream.
 	VerifyPdfPades(pdfBytes []byte) (*domain.PdfSignatureData, error)

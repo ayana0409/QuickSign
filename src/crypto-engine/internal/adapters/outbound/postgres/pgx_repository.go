@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -60,7 +61,7 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 	if certId != nil && strings.TrimSpace(*certId) != "" {
 		query = `
 			SELECT id, user_id, subject_name, serial_number, algorithm, public_key_pem, 
-			       vault_key_path, status, is_default, never_expires, expires_at, revoked_at, invalidated_from, revoked_reason
+			       vault_key_path, status, is_default, never_expires, signing_appearance, expires_at, revoked_at, invalidated_from, revoked_reason
 			FROM certificates
 			WHERE id = $1 AND user_id = $2
 		`
@@ -68,7 +69,7 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 	} else {
 		query = `
 			SELECT id, user_id, subject_name, serial_number, algorithm, public_key_pem, 
-			       vault_key_path, status, is_default, never_expires, expires_at, revoked_at, invalidated_from, revoked_reason
+			       vault_key_path, status, is_default, never_expires, signing_appearance, expires_at, revoked_at, invalidated_from, revoked_reason
 			FROM certificates
 			WHERE user_id = $1 AND status = 'ACTIVE' AND (never_expires = TRUE OR expires_at > NOW())
 			ORDER BY is_default DESC, created_at DESC
@@ -79,6 +80,7 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 
 	var cert domain.CertificateEntity
 	var rawAlgo string
+	var rawAppearance []byte
 	err := r.pool.QueryRow(ctx, query, args...).Scan(
 		&cert.ID,
 		&cert.UserID,
@@ -90,6 +92,7 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 		&cert.Status,
 		&cert.IsDefault,
 		&cert.NeverExpires,
+		&rawAppearance,
 		&cert.ExpiresAt,
 		&cert.RevokedAt,
 		&cert.InvalidatedFrom,
@@ -101,6 +104,8 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 		}
 		return nil, fmt.Errorf("database query error fetching certificate: %w", err)
 	}
+
+	cert.SigningAppearance = parseSigningAppearanceJSON(rawAppearance)
 
 	algo, err := domain.ParseAlgorithm(rawAlgo)
 	if err != nil {
@@ -115,13 +120,14 @@ func (r *PgxDocumentRepository) GetActiveCertificate(ctx context.Context, userId
 func (r *PgxDocumentRepository) GetCertificateById(ctx context.Context, certId string) (*domain.CertificateEntity, error) {
 	query := `
 		SELECT id, user_id, subject_name, serial_number, algorithm, public_key_pem, 
-		       vault_key_path, status, is_default, never_expires, expires_at, revoked_at, invalidated_from, revoked_reason
+		       vault_key_path, status, is_default, never_expires, signing_appearance, expires_at, revoked_at, invalidated_from, revoked_reason
 		FROM certificates
 		WHERE id = $1
 	`
 
 	var cert domain.CertificateEntity
 	var rawAlgo string
+	var rawAppearance []byte
 	err := r.pool.QueryRow(ctx, query, certId).Scan(
 		&cert.ID,
 		&cert.UserID,
@@ -133,6 +139,7 @@ func (r *PgxDocumentRepository) GetCertificateById(ctx context.Context, certId s
 		&cert.Status,
 		&cert.IsDefault,
 		&cert.NeverExpires,
+		&rawAppearance,
 		&cert.ExpiresAt,
 		&cert.RevokedAt,
 		&cert.InvalidatedFrom,
@@ -145,6 +152,8 @@ func (r *PgxDocumentRepository) GetCertificateById(ctx context.Context, certId s
 		return nil, fmt.Errorf("database error fetching certificate by ID: %w", err)
 	}
 
+	cert.SigningAppearance = parseSigningAppearanceJSON(rawAppearance)
+
 	algo, err := domain.ParseAlgorithm(rawAlgo)
 	if err != nil {
 		return nil, fmt.Errorf("invalid algorithm '%s' stored in certificate: %w", rawAlgo, err)
@@ -152,6 +161,20 @@ func (r *PgxDocumentRepository) GetCertificateById(ctx context.Context, certId s
 	cert.Algorithm = algo
 
 	return &cert, nil
+}
+
+func parseSigningAppearanceJSON(raw []byte) *domain.SigningAppearanceConfig {
+	if len(raw) == 0 {
+		return nil
+	}
+	var cfg domain.SigningAppearanceConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil
+	}
+	return &cfg
 }
 
 // SaveSignedDocument records a newly created signed document in PostgreSQL.

@@ -76,10 +76,11 @@ type CertificateEntity struct {
 	Algorithm        KeyAlgorithm
 	PublicKeyPEM     string
 	VaultKeyPath     string
-	Status           string // ACTIVE, REVOKED, EXPIRED
-	IsDefault        bool
-	NeverExpires     bool
-	ExpiresAt        time.Time
+	Status            string // ACTIVE, REVOKED, EXPIRED
+	IsDefault         bool
+	NeverExpires      bool
+	SigningAppearance *SigningAppearanceConfig
+	ExpiresAt         time.Time
 	RevokedAt        *time.Time
 	InvalidatedFrom  *time.Time
 	RevocationReason *string

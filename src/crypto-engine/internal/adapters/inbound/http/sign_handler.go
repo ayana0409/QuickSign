@@ -77,6 +77,20 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 	reason := strings.TrimSpace(r.FormValue("reason"))
 	location := strings.TrimSpace(r.FormValue("location"))
 
+	var appearanceOverride *domain.SigningAppearanceConfig
+	if rawAppearance := strings.TrimSpace(r.FormValue("appearance")); rawAppearance != "" {
+		var parsed domain.SigningAppearanceConfig
+		if err := json.Unmarshal([]byte(rawAppearance), &parsed); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_SIGNING_APPEARANCE", "Invalid signing appearance JSON payload.", nil)
+			return
+		}
+		if err := parsed.Validate(); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_SIGNING_APPEARANCE", err.Error(), nil)
+			return
+		}
+		appearanceOverride = &parsed
+	}
+
 	var apiKeyIdPtr *string
 	if rawKeyId, ok := r.Context().Value(ApiKeyIDContextKey).(string); ok && strings.TrimSpace(rawKeyId) != "" {
 		trimmed := strings.TrimSpace(rawKeyId)
@@ -91,6 +105,7 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 		ApiKeyID:      apiKeyIdPtr,
 		Reason:        reason,
 		Location:      location,
+		Appearance:    appearanceOverride,
 	}
 
 	output, err := h.signingUseCase.SignPdf(r.Context(), input)
@@ -205,6 +220,8 @@ func (h *SignHandler) mapSigningError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidPdfFormat), errors.Is(err, domain.ErrEmptyFileContent):
 		WriteError(w, http.StatusBadRequest, "INVALID_PDF_FORMAT", err.Error(), nil)
+	case errors.Is(err, domain.ErrInvalidSigningAppearance):
+		WriteError(w, http.StatusBadRequest, "INVALID_SIGNING_APPEARANCE", err.Error(), nil)
 	case errors.Is(err, domain.ErrCertNotFound):
 		WriteError(w, http.StatusNotFound, "CERT_NOT_FOUND", "Active signing certificate not found for user.", nil)
 	case errors.Is(err, domain.ErrCertRevoked):

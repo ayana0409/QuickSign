@@ -252,3 +252,31 @@ func TestX509Certificate_ValidMetadata(t *testing.T) {
 	assert.True(t, cert.SerialNumber.Sign() > 0, "Serial number must be a positive integer")
 	assert.Equal(t, x509.KeyUsageDigitalSignature|x509.KeyUsageKeyEncipherment, cert.KeyUsage)
 }
+
+func TestX509Certificate_ParsesDistinguishedNameFields(t *testing.T) {
+	mockVault := newMockVaultKeyStore()
+	svc, err := services.NewKeyGenService(mockVault, "quicksign/users")
+	require.NoError(t, err)
+
+	meta := domain.CertificateMetadata{
+		CertificateID: "cert-dn-parse",
+		UserID:        "user-dn",
+		SubjectName:   "CN=thuan, O=QuickSign, OU=Engineering, C=VN",
+		Algorithm:     domain.AlgorithmRSA2048,
+		ValidFrom:     time.Now().UTC().Add(-time.Minute),
+		ExpiresAt:     time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+	}
+
+	result, err := svc.GenerateKeyPair(context.Background(), meta)
+	require.NoError(t, err)
+
+	block, _ := pem.Decode([]byte(result.PublicKeyPEM))
+	require.NotNil(t, block)
+	cert, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+
+	assert.Equal(t, "thuan", cert.Subject.CommonName)
+	assert.Equal(t, []string{"QuickSign"}, cert.Subject.Organization)
+	assert.Equal(t, []string{"Engineering"}, cert.Subject.OrganizationalUnit)
+	assert.Equal(t, []string{"VN"}, cert.Subject.Country)
+}

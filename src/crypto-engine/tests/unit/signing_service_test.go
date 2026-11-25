@@ -140,11 +140,13 @@ type MockPdfCryptoPort struct {
 	SignedBytesToReturn []byte
 	HashToReturn        string
 	LastQrUrl           string
+	LastAppearance      domain.SigningAppearanceConfig
 	ShouldFail          bool
 }
 
-func (m *MockPdfCryptoPort) SignPdfPades(pdfBytes []byte, privKey any, certDER []byte, docCode string, qrUrl string, reason, location string) ([]byte, string, error) {
+func (m *MockPdfCryptoPort) SignPdfPades(pdfBytes []byte, privKey any, certDER []byte, docCode string, qrUrl string, reason, location string, appearance domain.SigningAppearanceConfig) ([]byte, string, error) {
 	m.LastQrUrl = qrUrl
+	m.LastAppearance = appearance
 	if m.ShouldFail {
 		return nil, "", domain.ErrSigningFailed
 	}
@@ -470,4 +472,61 @@ func TestSigningService_DefaultCertificateAndApiKeyAuditAndNeverExpires(t *testi
 	assert.Equal(t, defaultCertId, savedDoc.CertificateID)
 	require.NotNil(t, savedDoc.ApiKeyID)
 	assert.Equal(t, apiKeyId, *savedDoc.ApiKeyID)
+}
+
+func TestSigningService_SignPdf_AppearanceMergePrecedence(t *testing.T) {
+	certPEM, keyPEM := generateTestCertAndKey(t)
+	mockVault := newMockVaultKeyStore()
+	mockRepo := NewMockDocumentRepository()
+	mockPdf := &MockPdfCryptoPort{}
+
+	const userId = "user-appearance-merge"
+	const certId = "cert-appearance-01"
+	vaultPath := "quicksign/users/" + userId + "/keys/" + certId
+	_ = mockVault.StorePrivateKey(context.Background(), vaultPath, []byte(keyPEM))
+
+	certAppearance := domain.DefaultSigningAppearance()
+	certAppearance.Mode = domain.AppearanceModeMargin
+	certAppearance.Margin.Edge = domain.MarginEdgeTop
+
+	mockRepo.Certificates[certId] = &domain.CertificateEntity{
+		ID:                certId,
+		UserID:            userId,
+		SubjectName:       "Appearance Signer",
+		Algorithm:         domain.AlgorithmRSA2048,
+		PublicKeyPEM:      certPEM,
+		VaultKeyPath:      vaultPath,
+		Status:            "ACTIVE",
+		IsDefault:         true,
+		NeverExpires:      true,
+		SigningAppearance: &certAppearance,
+		ExpiresAt:         time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+	}
+
+	svc, err := services.NewSigningService(mockVault, mockRepo, mockPdf, &MockJwsCryptoPort{}, "http://localhost")
+	require.NoError(t, err)
+
+	// 1. Without request override, certificate's appearance must be used
+	_, err = svc.SignPdf(context.Background(), domain.SignPdfInput{
+		FileContent: []byte("%PDF-1.7\nbody\n"),
+		FileName:    "doc1.pdf",
+		UserID:      userId,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, domain.AppearanceModeMargin, mockPdf.LastAppearance.Mode)
+	assert.Equal(t, domain.MarginEdgeTop, mockPdf.LastAppearance.Margin.Edge)
+
+	// 2. With request override, request's appearance must take precedence
+	_ = mockVault.StorePrivateKey(context.Background(), vaultPath, []byte(keyPEM))
+	override := domain.DefaultSigningAppearance()
+	override.Mode = domain.AppearanceModeMargin
+	override.Margin.Edge = domain.MarginEdgeRight
+	_, err = svc.SignPdf(context.Background(), domain.SignPdfInput{
+		FileContent: []byte("%PDF-1.7\nbody\n"),
+		FileName:    "doc2.pdf",
+		UserID:      userId,
+		Appearance:  &override,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, domain.MarginEdgeRight, mockPdf.LastAppearance.Margin.Edge)
 }

@@ -168,7 +168,19 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 	docCode := generateDocumentCode()
 	qrUrl := fmt.Sprintf("%s/verify/%s", s.webPortalURL, docCode)
 
-	// 4. Perform PAdES signing and QR code embedding
+	// Merge appearance config: Request Override > Certificate Default > System Default
+	effectiveAppearance := domain.DefaultSigningAppearance()
+	if cert.SigningAppearance != nil {
+		effectiveAppearance = *cert.SigningAppearance
+	}
+	if input.Appearance != nil {
+		effectiveAppearance = *input.Appearance
+	}
+	if err := effectiveAppearance.Validate(); err != nil {
+		return nil, err
+	}
+
+	// 4. Perform 2-stage visual stamping + PAdES signing
 	signedBytes, signedHash, err := s.pdfPort.SignPdfPades(
 		input.FileContent,
 		privKey,
@@ -177,6 +189,7 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 		qrUrl,
 		input.Reason,
 		input.Location,
+		effectiveAppearance,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("PAdES signing operation failed: %w", err)
