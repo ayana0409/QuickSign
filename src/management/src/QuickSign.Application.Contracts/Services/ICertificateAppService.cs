@@ -8,6 +8,7 @@ public interface ICertificateAppService
     Task RevokeCertificateAsync(Guid certificateId, RevokeCertificateRequestDto request, CancellationToken cancellationToken = default);
     Task<CertificateResponseDto> SetDefaultCertificateAsync(Guid certificateId, CancellationToken cancellationToken = default);
     Task<RotateCertificateResponseDto> RotateDefaultCertificateAsync(Guid certificateId, RotateCertificateRequestDto request, CancellationToken cancellationToken = default);
+    Task<CertificateResponseDto> UpdateAppearanceAsync(Guid certificateId, UpdateCertificateAppearanceRequestDto request, CancellationToken cancellationToken = default);
     Task<CertificateResponseDto?> EnsureDefaultCertificateAsync(
         string userId,
         string? userName = null,

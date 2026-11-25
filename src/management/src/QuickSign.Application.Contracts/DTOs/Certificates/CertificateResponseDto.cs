@@ -16,6 +16,7 @@ public sealed class CertificateResponseDto
     public CertificateStatusType Status { get; set; }
     public bool IsDefault { get; set; }
     public bool NeverExpires { get; set; }
+    public SigningAppearanceDto SigningAppearance { get; set; } = new();
     public DateTimeOffset? RevokedAt { get; set; }
     public DateTimeOffset? InvalidatedFrom { get; set; }
     public string? RevokedReason { get; set; }

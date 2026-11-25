@@ -105,7 +105,8 @@ public class CertificateAppServiceTests
                 It.IsAny<string?>(),
                 It.IsAny<bool>(),
                 It.IsAny<bool>(),
-                It.IsAny<bool>()))
+                It.IsAny<bool>(),
+                It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(sampleCert);
 
         // Simulate PostgreSQL database commit failure
@@ -265,7 +266,8 @@ public class CertificateAppServiceTests
                 It.IsAny<string?>(),
                 It.IsAny<bool>(),
                 It.IsAny<bool>(),
-                It.IsAny<bool>()))
+                It.IsAny<bool>(),
+                It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(sampleCert);
 
         var expectedDto = new CertificateResponseDto
@@ -500,7 +502,8 @@ public class CertificateAppServiceTests
                 It.IsAny<string?>(),
                 true,
                 true,
-                true))
+                true,
+                It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(newCert);
         _mapperMock.Setup(m => m.Map<CertificateResponseDto>(newCert))
             .Returns(new CertificateResponseDto { Id = newCert.Id, IsDefault = true, NeverExpires = true });
@@ -573,7 +576,8 @@ public class CertificateAppServiceTests
                 It.IsAny<string?>(),
                 true,
                 true,
-                true))
+                true,
+                It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(newCert);
         _unitOfWorkMock
             .Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
@@ -635,7 +639,8 @@ public class CertificateAppServiceTests
                 "alice@example.com",
                 true,
                 true,
-                true))
+                true,
+                It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(autoCert);
         _mapperMock.Setup(m => m.Map<CertificateResponseDto>(autoCert))
             .Returns(new CertificateResponseDto { Id = autoCert.Id, IsDefault = true, NeverExpires = true });
@@ -651,5 +656,80 @@ public class CertificateAppServiceTests
         result.NeverExpires.Should().BeTrue();
         _certificateRepositoryMock.Verify(r => r.InsertAsync(autoCert, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAppearanceAsync_WhenOwnerUpdatesActiveCert_ShouldPersistAndInvalidateCache()
+    {
+        // Arrange
+        var certId = Guid.NewGuid();
+        var cert = new Certificate(
+            certId, CurrentUserId, "CN=My Cert", "SN-UPD-01",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/upd-1",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(certId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cert);
+
+        var dto = new SigningAppearanceDto
+        {
+            PaperSize = PaperSizeType.A4Landscape,
+            Mode = SigningAppearanceMode.Margin,
+            Margin = new MarginPlacementDto
+            {
+                Edge = MarginEdgeType.Top,
+                OffsetPt = 18,
+                PageScope = SigningPageScopeType.AllPages,
+                ShowQr = true
+            },
+            IncludeVerifyLink = true
+        };
+
+        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(cert))
+            .Returns(new CertificateResponseDto { Id = certId, SigningAppearance = dto });
+
+        var service = CreateService();
+
+        // Act
+        var result = await service.UpdateAppearanceAsync(certId, new UpdateCertificateAppearanceRequestDto
+        {
+            SigningAppearance = dto
+        });
+
+        // Assert
+        cert.SigningAppearance.Mode.Should().Be(SigningAppearanceMode.Margin);
+        cert.SigningAppearance.PaperSize.Should().Be(PaperSizeType.A4Landscape);
+        cert.SigningAppearance.Margin.Edge.Should().Be(MarginEdgeType.Top);
+        result.SigningAppearance.Mode.Should().Be(SigningAppearanceMode.Margin);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _cacheServiceMock.Verify(c => c.RemoveAsync($"cert:{certId}", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAppearanceAsync_WhenOtherUserAttemptsUpdate_ShouldThrowForbidden403()
+    {
+        // Arrange
+        var certId = Guid.NewGuid();
+        var cert = new Certificate(
+            certId, "usr_OTHER", "CN=Other Cert", "SN-OTH-01",
+            KeyAlgorithmType.Rsa2048, "PEM", "vault/oth-1",
+            CertificateConsts.NeverExpiresUtc, neverExpires: true, isDefault: true);
+
+        _certificateRepositoryMock.Setup(r => r.GetByIdAsync(certId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cert);
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.UpdateAppearanceAsync(certId, new UpdateCertificateAppearanceRequestDto
+        {
+            SigningAppearance = new SigningAppearanceDto()
+        });
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.UnauthorizedCertificateAccess);
+        ex.Which.HttpStatus.Should().Be(403);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

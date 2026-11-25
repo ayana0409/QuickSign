@@ -260,4 +260,88 @@ public class CertificateTests
         // Assert
         cert.Status.Should().Be(CertificateStatusType.Active);
     }
+
+    [Fact]
+    public void UpdateSigningAppearance_WhenActive_ShouldUpdateConfiguration()
+    {
+        // Arrange
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Appearance Test, C=VN",
+            serialNumber: "SN-APP-01",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "PEM",
+            vaultKeyPath: "vault/app-1",
+            expiresAt: CertificateConsts.NeverExpiresUtc,
+            neverExpires: true,
+            isDefault: true);
+
+        var customAppearance = new SigningAppearance(
+            PaperSizeType.Custom,
+            new CustomPaperDimensions(700, 1000),
+            SigningAppearanceMode.Margin,
+            CoordinatePlacement.CreateDefault(),
+            new MarginPlacement(MarginEdgeType.Right, 20, SigningPageScopeType.LastPage, true),
+            includeVerifyLink: true);
+
+        // Act
+        cert.UpdateSigningAppearance(customAppearance);
+
+        // Assert
+        cert.SigningAppearance.Should().Be(customAppearance);
+        cert.SigningAppearance.Mode.Should().Be(SigningAppearanceMode.Margin);
+        cert.SigningAppearance.Margin.Edge.Should().Be(MarginEdgeType.Right);
+    }
+
+    [Fact]
+    public void UpdateSigningAppearance_WhenRevoked_ShouldThrowCertInactive()
+    {
+        // Arrange
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Revoked Appearance Test, C=VN",
+            serialNumber: "SN-APP-02",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "PEM",
+            vaultKeyPath: "vault/app-2",
+            expiresAt: DateTimeOffset.UtcNow.AddDays(30));
+
+        cert.Revoke(DateTimeOffset.UtcNow, "Revoked");
+
+        // Act
+        var act = () => cert.UpdateSigningAppearance(SigningAppearance.CreateDefault());
+
+        // Assert
+        act.Should().Throw<BusinessException>()
+            .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.CertInactive);
+    }
+
+    [Fact]
+    public void SigningAppearance_WhenInvalidBounds_ShouldThrowInvalidSigningAppearance()
+    {
+        // Act & Assert
+        var actRatio = () => new SigningAppearance(
+            PaperSizeType.A4Portrait,
+            null,
+            SigningAppearanceMode.Coordinate,
+            new CoordinatePlacement("LAST", 1.5, 0.05, 200, 60),
+            MarginPlacement.CreateDefault(),
+            true);
+
+        actRatio.Should().Throw<BusinessException>()
+            .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.InvalidSigningAppearance);
+
+        var actCustomMissing = () => new SigningAppearance(
+            PaperSizeType.Custom,
+            null,
+            SigningAppearanceMode.Margin,
+            CoordinatePlacement.CreateDefault(),
+            MarginPlacement.CreateDefault(),
+            true);
+
+        actCustomMissing.Should().Throw<BusinessException>()
+            .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.InvalidSigningAppearance);
+    }
 }

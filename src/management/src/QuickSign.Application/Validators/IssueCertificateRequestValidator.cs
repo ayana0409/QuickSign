@@ -15,6 +15,13 @@ public sealed class IssueCertificateRequestValidator : AbstractValidator<IssueCe
 
         RuleFor(x => x.ValidityDays)
             .InclusiveBetween(1, 3650)
+            .When(x => !x.NeverExpires)
             .WithMessage("Validity period must be between 1 and 3650 days (up to 10 years).");
+
+        When(x => x.SigningAppearance is not null, () =>
+        {
+            RuleFor(x => x.SigningAppearance!)
+                .SetValidator(new SigningAppearanceDtoValidator());
+        });
     }
 }

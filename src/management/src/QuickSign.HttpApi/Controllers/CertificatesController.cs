@@ -52,4 +52,10 @@ public sealed class CertificatesController : QuickSignControllerBase
     {
         return _certificateAppService.RotateDefaultCertificateAsync(id, input, cancellationToken);
     }
+
+    [HttpPut("{id:guid}/appearance")]
+    public Task<CertificateResponseDto> UpdateAppearanceAsync(Guid id, [FromBody] UpdateCertificateAppearanceRequestDto input, CancellationToken cancellationToken)
+    {
+        return _certificateAppService.UpdateAppearanceAsync(id, input, cancellationToken);
+    }
 }

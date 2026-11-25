@@ -16,6 +16,11 @@ public sealed class QuickSignApplicationAutoMapperProfile : Profile
     public QuickSignApplicationAutoMapperProfile()
     {
         // Certificate -> CertificateResponseDto
+        CreateMap<CustomPaperDimensions, CustomPaperDimensionsDto>();
+        CreateMap<CoordinatePlacement, CoordinatePlacementDto>();
+        CreateMap<MarginPlacement, MarginPlacementDto>();
+        CreateMap<SigningAppearance, SigningAppearanceDto>();
+
         CreateMap<Certificate, CertificateResponseDto>()
             .ForMember(d => d.RevokedAt, opt => opt.MapFrom(s => s.Revocation != null ? s.Revocation.RevokedAt : (DateTimeOffset?)null))
             .ForMember(d => d.InvalidatedFrom, opt => opt.MapFrom(s => s.Revocation != null ? s.Revocation.InvalidatedFrom : (DateTimeOffset?)null))

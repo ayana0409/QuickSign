@@ -60,6 +60,9 @@ public sealed class CertificateAppService : ICertificateAppService
                 400);
         }
 
+        // Validate signing appearance invariants before generating Vault cryptographic keys
+        var appearance = MapAppearanceOrDefault(request.SigningAppearance);
+
         var certId = Guid.NewGuid();
         var validityDays = request.ValidityDays > 0 ? request.ValidityDays : 365;
         var validFrom = DateTimeOffset.UtcNow;
@@ -95,7 +98,8 @@ public sealed class CertificateAppService : ICertificateAppService
                 _currentUserService.Email,
                 request.NeverExpires,
                 request.IsDefault,
-                bypassActiveLimit: false);
+                bypassActiveLimit: false,
+                signingAppearance: appearance);
         }
         catch
         {
@@ -308,7 +312,8 @@ public sealed class CertificateAppService : ICertificateAppService
                 _currentUserService.Email ?? oldCertificate.OwnerEmail,
                 neverExpires: true,
                 isDefault: true,
-                bypassActiveLimit: true);
+                bypassActiveLimit: true,
+                signingAppearance: oldCertificate.SigningAppearance);
         }
         catch
         {
@@ -356,6 +361,46 @@ public sealed class CertificateAppService : ICertificateAppService
             RevokedCertificateId = oldCertificate.Id,
             NewDefaultCertificate = _mapper.Map<CertificateResponseDto>(newCertificate)
         };
+    }
+
+    public async Task<CertificateResponseDto> UpdateAppearanceAsync(
+        Guid certificateId,
+        UpdateCertificateAppearanceRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = _currentUserService.GetRequiredUserId();
+        var certificate = await _certificateRepository.GetByIdAsync(certificateId, cancellationToken)
+            ?? throw new BusinessException(
+                QuickSignDomainErrorCodes.CertNotFound,
+                "Certificate not found.",
+                404);
+
+        if (certificate.UserId != userId)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.UnauthorizedCertificateAccess,
+                "You are not authorized to modify this certificate.",
+                403);
+        }
+
+        if (request.SigningAppearance is null)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.InvalidSigningAppearance,
+                "Signing appearance configuration is required.",
+                400);
+        }
+
+        var appearance = MapAppearanceOrDefault(request.SigningAppearance);
+        certificate.UpdateSigningAppearance(appearance);
+
+        _certificateRepository.Update(certificate);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await _cacheService.RemoveAsync($"cert:{certificate.Id}", cancellationToken);
+
+        _logger.LogInformation("Updated signing appearance for Certificate {CertId} by User {UserId}.", certificateId, userId);
+        return _mapper.Map<CertificateResponseDto>(certificate);
     }
 
     public async Task RevokeCertificateAsync(
@@ -480,7 +525,8 @@ public sealed class CertificateAppService : ICertificateAppService
                 email,
                 neverExpires: true,
                 isDefault: true,
-                bypassActiveLimit: true);
+                bypassActiveLimit: true,
+                signingAppearance: SigningAppearance.CreateDefault());
         }
         catch
         {
@@ -560,6 +606,43 @@ public sealed class CertificateAppService : ICertificateAppService
         }
 
         return _mapper.Map<CertificateResponseDto>(certificate);
+    }
+
+    private static SigningAppearance MapAppearanceOrDefault(SigningAppearanceDto? dto)
+    {
+        if (dto is null)
+        {
+            return SigningAppearance.CreateDefault();
+        }
+
+        var customPaper = dto.CustomPaper is null
+            ? null
+            : new CustomPaperDimensions(dto.CustomPaper.WidthPt, dto.CustomPaper.HeightPt);
+
+        var coordinate = dto.Coordinate is null
+            ? CoordinatePlacement.CreateDefault()
+            : new CoordinatePlacement(
+                dto.Coordinate.PageTarget,
+                dto.Coordinate.XRatio,
+                dto.Coordinate.YRatio,
+                dto.Coordinate.WidthPt,
+                dto.Coordinate.HeightPt);
+
+        var margin = dto.Margin is null
+            ? MarginPlacement.CreateDefault()
+            : new MarginPlacement(
+                dto.Margin.Edge,
+                dto.Margin.OffsetPt,
+                dto.Margin.PageScope,
+                dto.Margin.ShowQr);
+
+        return new SigningAppearance(
+            dto.PaperSize,
+            customPaper,
+            dto.Mode,
+            coordinate,
+            margin,
+            dto.IncludeVerifyLink);
     }
 
     private static string BuildDefaultSubjectName(string? userName, string? email)

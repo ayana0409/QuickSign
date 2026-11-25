@@ -9,4 +9,5 @@ public sealed class IssueCertificateRequestDto
     public int ValidityDays { get; set; } = 365;
     public bool NeverExpires { get; set; } = false;
     public bool IsDefault { get; set; } = false;
+    public SigningAppearanceDto? SigningAppearance { get; set; }
 }
