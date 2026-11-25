@@ -1,4 +1,4 @@
-import { tokenMemory } from "@/lib/token-memory";
+import { isJwtNearExpiry, tokenMemory } from "@/lib/token-memory";
 import {
   ApiClientError,
   parseUnifiedErrorResponse,
@@ -10,25 +10,50 @@ export { ApiClientError, type UnifiedApiError };
 const DOTNET_BASE_URL =
   process.env.NEXT_PUBLIC_DOTNET_API_URL ?? "http://localhost:5001/api/v1";
 
-// Single-flight promise prevents duplicate /api/auth/refresh calls when
-// multiple concurrent requests receive 401 simultaneously.
-let activeRefreshPromise: Promise<string | null> | null = null;
+// Single-flight promise anchored to globalThis so Fast Refresh and concurrent requests
+// share exactly one /api/auth/refresh network call at a time.
+const REFRESH_PROMISE_SYMBOL = Symbol.for("quicksign.activeRefreshPromise");
 
-export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
-  if (activeRefreshPromise) {
-    return activeRefreshPromise;
+interface RefreshOptions {
+  force?: boolean;
+}
+
+function getActiveRefreshPromise(): Promise<string | null> | null {
+  return (
+    (globalThis as Record<symbol, Promise<string | null> | null | undefined>)[
+      REFRESH_PROMISE_SYMBOL
+    ] ?? null
+  );
+}
+
+function setActiveRefreshPromise(promise: Promise<string | null> | null): void {
+  (globalThis as Record<symbol, Promise<string | null> | null | undefined>)[
+    REFRESH_PROMISE_SYMBOL
+  ] = promise;
+}
+
+export async function refreshAccessTokenSingleFlight(
+  options: RefreshOptions = {}
+): Promise<string | null> {
+  const existing = getActiveRefreshPromise();
+  if (existing) {
+    return existing;
   }
 
-  activeRefreshPromise = (async () => {
+  const nextPromise = (async () => {
     try {
       const res = await fetch("/api/auth/refresh", {
         method: "POST",
+        headers: options.force ? { "Content-Type": "application/json" } : undefined,
+        body: options.force ? JSON.stringify({ force: true }) : undefined,
         credentials: "same-origin",
         cache: "no-store",
       });
 
       if (!res.ok) {
-        tokenMemory.clear();
+        if (res.status === 401) {
+          tokenMemory.clear();
+        }
         return null;
       }
 
@@ -43,11 +68,12 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
     } catch {
       return null;
     } finally {
-      activeRefreshPromise = null;
+      setActiveRefreshPromise(null);
     }
   })();
 
-  return activeRefreshPromise;
+  setActiveRefreshPromise(nextPromise);
+  return nextPromise;
 }
 
 interface RequestOptions {
@@ -86,7 +112,11 @@ async function request<T>(
   };
 
   if (!options.skipAuth) {
-    const token = tokenMemory.getAccessToken();
+    let token = tokenMemory.getAccessToken();
+    // Proactively refresh near-expiry JWTs before dispatching the API request to avoid 401 bursts
+    if (!options._isRetry && token && isJwtNearExpiry(token, 30)) {
+      token = await refreshAccessTokenSingleFlight({ force: true });
+    }
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -112,7 +142,7 @@ async function request<T>(
   }
 
   if (res.status === 401 && !options.skipAuth && !options._isRetry) {
-    const newToken = await refreshAccessTokenSingleFlight();
+    const newToken = await refreshAccessTokenSingleFlight({ force: true });
     if (newToken) {
       return request<T>(method, path, body, { ...options, _isRetry: true });
     }

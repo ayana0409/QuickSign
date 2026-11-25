@@ -1,8 +1,13 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  clearChunkedHttpOnlyCookie,
+  getChunkedHttpOnlyCookie,
+  REFRESH_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+  setChunkedHttpOnlyCookie,
+} from "@/app/api/auth/_cookie-store";
 
-const REFRESH_COOKIE_NAME = "qs_refresh_token";
-const SESSION_COOKIE_NAME = "qs_access_session";
 const DOTNET_API_URL =
   process.env.DOTNET_API_URL ??
   process.env.NEXT_PUBLIC_DOTNET_API_URL ??
@@ -15,24 +20,45 @@ interface DotNetAuthResponse {
   refresh_token?: string | null;
 }
 
-function isTokenStillValid(token: string): boolean {
+function isTokenStillValid(token: string, skewSeconds = 15): boolean {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return false;
     const payloadJson = Buffer.from(parts[1], "base64url").toString("utf-8");
     const claims = JSON.parse(payloadJson) as { exp?: number };
     if (!claims.exp) return true;
-    return claims.exp > Math.floor(Date.now() / 1000) + 10;
+    return claims.exp > Math.floor(Date.now() / 1000) + skewSeconds;
+  } catch {
+    return false;
+  }
+}
+
+async function parseForceFlag(request: NextRequest): Promise<boolean> {
+  try {
+    const text = await request.text();
+    if (!text) return false;
+    const body = JSON.parse(text) as { force?: boolean };
+    return Boolean(body.force);
   } catch {
     return false;
   }
 }
 
 export async function POST(request: NextRequest) {
+  const forceRefresh = await parseForceFlag(request);
   const cookieStore = await cookies();
-  const refreshToken = cookieStore.get(REFRESH_COOKIE_NAME)?.value;
-  const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const refreshToken = getChunkedHttpOnlyCookie(cookieStore, REFRESH_COOKIE_NAME);
+  const sessionToken = getChunkedHttpOnlyCookie(cookieStore, SESSION_COOKIE_NAME);
   const isSecure = request.nextUrl.protocol === "https:";
+
+  // For session bootstrap (F5, new tab, Fast Refresh), reuse the still-valid HttpOnly access session
+  // instead of unnecessarily burning a refresh call against SSO.
+  if (!forceRefresh && sessionToken && isTokenStillValid(sessionToken, 60)) {
+    return NextResponse.json(
+      { access_token: sessionToken, token_type: "Bearer" },
+      { status: 200 }
+    );
+  }
 
   if (refreshToken) {
     try {
@@ -59,22 +85,16 @@ export async function POST(request: NextRequest) {
           { status: 200 }
         );
 
-        if (authData.refresh_token) {
-          response.cookies.set(REFRESH_COOKIE_NAME, authData.refresh_token, {
-            httpOnly: true,
-            secure: isSecure,
-            sameSite: "lax",
-            path: "/api/auth",
-            maxAge: 30 * 24 * 60 * 60,
-          });
-        }
+        // Preserve existing refresh_token if upstream SSO/backend does not rotate or return a new one.
+        const effectiveRefreshToken = authData.refresh_token || refreshToken;
+        setChunkedHttpOnlyCookie(response, REFRESH_COOKIE_NAME, effectiveRefreshToken, {
+          secure: isSecure,
+          maxAge: 30 * 24 * 60 * 60,
+        });
 
         if (authData.access_token) {
-          response.cookies.set(SESSION_COOKIE_NAME, authData.access_token, {
-            httpOnly: true,
+          setChunkedHttpOnlyCookie(response, SESSION_COOKIE_NAME, authData.access_token, {
             secure: isSecure,
-            sameSite: "lax",
-            path: "/api/auth",
             maxAge: expiresIn,
           });
         }
@@ -82,14 +102,46 @@ export async function POST(request: NextRequest) {
         return response;
       }
 
-      if (upstream.status !== 401 && sessionToken && isTokenStillValid(sessionToken)) {
+      console.warn("[auth/refresh] Upstream .NET /auth/refresh failed", {
+        status: upstream.status,
+        errorCode: data.errorCode,
+      });
+
+      // Transient upstream errors (5xx) must NOT wipe the user's HttpOnly refresh cookie.
+      if (upstream.status !== 401 && upstream.status !== 400) {
+        if (!forceRefresh && sessionToken && isTokenStillValid(sessionToken, 10)) {
+          return NextResponse.json(
+            { access_token: sessionToken, token_type: "Bearer" },
+            { status: 200 }
+          );
+        }
         return NextResponse.json(
-          { access_token: sessionToken, token_type: "Bearer" },
-          { status: 200 }
+          {
+            errorCode: "SERVICE_UNAVAILABLE",
+            httpStatus: 503,
+            timestamp: new Date().toISOString(),
+          },
+          { status: 503 }
         );
       }
-    } catch {
-      if (sessionToken && isTokenStillValid(sessionToken)) {
+
+      // Upstream explicitly rejected the refresh token (401/400): clear stale cookies and return accurate error code.
+      const expiredResponse = NextResponse.json(
+        {
+          errorCode:
+            (typeof data.errorCode === "string" && data.errorCode) ||
+            "REFRESH_TOKEN_EXPIRED",
+          httpStatus: 401,
+          timestamp: new Date().toISOString(),
+        },
+        { status: 401 }
+      );
+      clearChunkedHttpOnlyCookie(expiredResponse, REFRESH_COOKIE_NAME, isSecure);
+      clearChunkedHttpOnlyCookie(expiredResponse, SESSION_COOKIE_NAME, isSecure);
+      return expiredResponse;
+    } catch (err) {
+      console.error("[auth/refresh] Network error calling .NET /auth/refresh", err);
+      if (!forceRefresh && sessionToken && isTokenStillValid(sessionToken, 10)) {
         return NextResponse.json(
           { access_token: sessionToken, token_type: "Bearer" },
           { status: 200 }
@@ -106,8 +158,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Fallback to HttpOnly session cookie if SSO did not issue a refresh_token
-  if (sessionToken && isTokenStillValid(sessionToken)) {
+  // Fallback to HttpOnly session cookie if still valid
+  if (!forceRefresh && sessionToken && isTokenStillValid(sessionToken, 10)) {
     return NextResponse.json(
       { access_token: sessionToken, token_type: "Bearer" },
       { status: 200 }
@@ -122,7 +174,7 @@ export async function POST(request: NextRequest) {
     },
     { status: 401 }
   );
-  missingResponse.cookies.delete({ name: REFRESH_COOKIE_NAME, path: "/api/auth" });
-  missingResponse.cookies.delete({ name: SESSION_COOKIE_NAME, path: "/api/auth" });
+  clearChunkedHttpOnlyCookie(missingResponse, REFRESH_COOKIE_NAME, isSecure);
+  clearChunkedHttpOnlyCookie(missingResponse, SESSION_COOKIE_NAME, isSecure);
   return missingResponse;
 }

@@ -1,4 +1,4 @@
-import { tokenMemory } from "@/lib/token-memory";
+import { isJwtNearExpiry, tokenMemory } from "@/lib/token-memory";
 import {
   ApiClientError,
   parseUnifiedErrorResponse,
@@ -118,7 +118,11 @@ async function requestAuthenticated(
     headers["Content-Type"] = contentType;
   }
 
-  const token = tokenMemory.getAccessToken();
+  let token = tokenMemory.getAccessToken();
+  // Proactively refresh missing or near-expiry JWTs before uploading PDF payloads to Go Crypto Engine
+  if (!options._isRetry && (!token || isJwtNearExpiry(token, 30))) {
+    token = await refreshAccessTokenSingleFlight({ force: Boolean(token) });
+  }
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -126,7 +130,7 @@ async function requestAuthenticated(
   const res = await executeFetch(method, path, body, headers, "omit", options);
 
   if (res.status === 401 && !options._isRetry) {
-    const newToken = await refreshAccessTokenSingleFlight();
+    const newToken = await refreshAccessTokenSingleFlight({ force: true });
     if (newToken) {
       return requestAuthenticated(method, path, body, contentType, {
         ...options,

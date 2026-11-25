@@ -1,27 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-
-const REFRESH_COOKIE_NAME = "qs_refresh_token";
-const SESSION_COOKIE_NAME = "qs_access_session";
+import {
+  clearChunkedHttpOnlyCookie,
+  REFRESH_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+} from "@/app/api/auth/_cookie-store";
 
 export async function POST(request: NextRequest) {
   const isSecure = request.nextUrl.protocol === "https:";
   const response = NextResponse.json({ success: true }, { status: 200 });
 
-  response.cookies.set(REFRESH_COOKIE_NAME, "", {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: "lax",
-    path: "/api/auth",
-    maxAge: 0,
-  });
-
-  response.cookies.set(SESSION_COOKIE_NAME, "", {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: "lax",
-    path: "/api/auth",
-    maxAge: 0,
-  });
+  clearChunkedHttpOnlyCookie(response, REFRESH_COOKIE_NAME, isSecure);
+  clearChunkedHttpOnlyCookie(response, SESSION_COOKIE_NAME, isSecure);
 
   return response;
 }

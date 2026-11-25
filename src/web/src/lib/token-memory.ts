@@ -1,6 +1,7 @@
 // Pure in-memory access token storage.
 // Never persists access_token to localStorage, sessionStorage, or JS-readable cookies
 // to eliminate XSS token theft vectors.
+// Anchored to a private globalThis symbol so Next.js dev Fast Refresh does not wipe RAM state.
 
 export interface DecodedJwtUser {
   userId: string;
@@ -11,28 +12,46 @@ export interface DecodedJwtUser {
   expiresAt: number;
 }
 
-let inMemoryAccessToken: string | null = null;
-const listeners = new Set<(token: string | null) => void>();
+interface TokenMemoryState {
+  accessToken: string | null;
+  listeners: Set<(token: string | null) => void>;
+}
+
+const TOKEN_MEMORY_SYMBOL = Symbol.for("quicksign.inMemoryTokenState");
+
+function getMemoryState(): TokenMemoryState {
+  const globalStore = globalThis as Record<symbol, TokenMemoryState | undefined>;
+  if (!globalStore[TOKEN_MEMORY_SYMBOL]) {
+    globalStore[TOKEN_MEMORY_SYMBOL] = {
+      accessToken: null,
+      listeners: new Set(),
+    };
+  }
+  return globalStore[TOKEN_MEMORY_SYMBOL]!;
+}
 
 export const tokenMemory = {
   getAccessToken(): string | null {
-    return inMemoryAccessToken;
+    return getMemoryState().accessToken;
   },
 
   setAccessToken(token: string | null): void {
-    inMemoryAccessToken = token;
-    listeners.forEach((listener) => listener(token));
+    const state = getMemoryState();
+    state.accessToken = token;
+    state.listeners.forEach((listener) => listener(token));
   },
 
   clear(): void {
-    inMemoryAccessToken = null;
-    listeners.forEach((listener) => listener(null));
+    const state = getMemoryState();
+    state.accessToken = null;
+    state.listeners.forEach((listener) => listener(null));
   },
 
   subscribe(listener: (token: string | null) => void): () => void {
-    listeners.add(listener);
+    const state = getMemoryState();
+    state.listeners.add(listener);
     return () => {
-      listeners.delete(listener);
+      state.listeners.delete(listener);
     };
   },
 };
@@ -135,6 +154,18 @@ export function isJwtExpired(token: string | null, skewSeconds = 30): boolean {
   const decoded = decodeJwtUser(token);
   if (!decoded || !decoded.expiresAt) {
     return true;
+  }
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  return decoded.expiresAt <= nowSeconds + skewSeconds;
+}
+
+/**
+ * Returns true only for decodable JWTs with an `exp` claim that is already expired or within skewSeconds.
+ */
+export function isJwtNearExpiry(token: string | null, skewSeconds = 30): boolean {
+  const decoded = decodeJwtUser(token);
+  if (!decoded || !decoded.expiresAt) {
+    return false;
   }
   const nowSeconds = Math.floor(Date.now() / 1000);
   return decoded.expiresAt <= nowSeconds + skewSeconds;

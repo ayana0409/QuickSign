@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  REFRESH_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+  setChunkedHttpOnlyCookie,
+} from "@/app/api/auth/_cookie-store";
 
-const REFRESH_COOKIE_NAME = "qs_refresh_token";
-const SESSION_COOKIE_NAME = "qs_access_session";
 const DOTNET_API_URL =
   process.env.DOTNET_API_URL ??
   process.env.NEXT_PUBLIC_DOTNET_API_URL ??
@@ -46,23 +49,15 @@ export async function POST(request: NextRequest) {
     );
 
     if (authData.refresh_token) {
-      response.cookies.set(REFRESH_COOKIE_NAME, authData.refresh_token, {
-        httpOnly: true,
+      setChunkedHttpOnlyCookie(response, REFRESH_COOKIE_NAME, authData.refresh_token, {
         secure: isSecure,
-        sameSite: "lax",
-        path: "/api/auth",
         maxAge: 30 * 24 * 60 * 60,
       });
     }
 
-    // Also keep an HttpOnly session fallback so F5 reloads restore Zustand memory state
-    // even if the upstream SSO client does not issue a refresh_token.
     if (authData.access_token) {
-      response.cookies.set(SESSION_COOKIE_NAME, authData.access_token, {
-        httpOnly: true,
+      setChunkedHttpOnlyCookie(response, SESSION_COOKIE_NAME, authData.access_token, {
         secure: isSecure,
-        sameSite: "lax",
-        path: "/api/auth",
         maxAge: expiresIn,
       });
     }
