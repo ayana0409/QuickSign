@@ -21,6 +21,7 @@ public sealed class Certificate : AggregateRoot<Guid>
     public CertificateStatusType Status { get; private set; }
     public bool IsDefault { get; private set; }
     public bool NeverExpires { get; private set; }
+    public SigningAppearance SigningAppearance { get; private set; } = SigningAppearance.CreateDefault();
     public RevocationInfo? Revocation { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -45,7 +46,8 @@ public sealed class Certificate : AggregateRoot<Guid>
         string? ownerUserName = null,
         string? ownerEmail = null,
         bool neverExpires = false,
-        bool isDefault = false) : base(id)
+        bool isDefault = false,
+        SigningAppearance? signingAppearance = null) : base(id)
     {
         if (string.IsNullOrWhiteSpace(userId))
             throw new ArgumentException("UserId cannot be empty.", nameof(userId));
@@ -81,6 +83,7 @@ public sealed class Certificate : AggregateRoot<Guid>
         Status = CertificateStatusType.Active;
         NeverExpires = neverExpires;
         IsDefault = isDefault;
+        SigningAppearance = signingAppearance ?? SigningAppearance.CreateDefault();
         CreatedAt = DateTimeOffset.UtcNow;
         ExpiresAt = neverExpires ? CertificateConsts.NeverExpiresUtc : expiresAt;
     }
@@ -143,6 +146,25 @@ public sealed class Certificate : AggregateRoot<Guid>
     public void UnmarkAsDefault()
     {
         IsDefault = false;
+    }
+
+    /// <summary>
+    /// Updates the PDF visual signing appearance configuration for future signing operations.
+    /// Does not retroactively alter any previously signed documents.
+    /// </summary>
+    public void UpdateSigningAppearance(SigningAppearance signingAppearance)
+    {
+        ArgumentNullException.ThrowIfNull(signingAppearance);
+
+        if (Status != CertificateStatusType.Active || (!NeverExpires && DateTimeOffset.UtcNow >= ExpiresAt))
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.CertInactive,
+                "Only active and non-expired certificates can update their signing appearance.",
+                400);
+        }
+
+        SigningAppearance = signingAppearance;
     }
 
     /// <summary>

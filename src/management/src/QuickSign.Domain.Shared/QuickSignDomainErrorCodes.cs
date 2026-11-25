@@ -32,6 +32,7 @@ public static class QuickSignDomainErrorCodes
     public const string CertDefaultMustNotExpire = "CERT_DEFAULT_MUST_NOT_EXPIRE";
     public const string CertDefaultCannotRevoke = "CERT_DEFAULT_CANNOT_REVOKE";
     public const string CertNotDefault = "CERT_NOT_DEFAULT";
+    public const string InvalidSigningAppearance = "INVALID_SIGNING_APPEARANCE";
 
     // Signing & Verification
     public const string InvalidPdfFormat = "INVALID_PDF_FORMAT";

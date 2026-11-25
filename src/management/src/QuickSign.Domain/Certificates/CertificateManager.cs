@@ -31,7 +31,8 @@ public sealed class CertificateManager : ICertificateManager
         string? ownerEmail = null,
         bool neverExpires = false,
         bool isDefault = false,
-        bool bypassActiveLimit = false)
+        bool bypassActiveLimit = false,
+        SigningAppearance? signingAppearance = null)
     {
         if (!bypassActiveLimit)
         {
@@ -63,6 +64,7 @@ public sealed class CertificateManager : ICertificateManager
             ownerUserName,
             ownerEmail,
             neverExpires,
-            isDefault);
+            isDefault,
+            signingAppearance);
     }
 }

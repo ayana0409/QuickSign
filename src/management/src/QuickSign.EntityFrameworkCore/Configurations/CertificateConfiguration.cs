@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using QuickSign.Domain.Certificates;
 using QuickSign.Domain.Shared.Certificates;
@@ -11,6 +13,11 @@ namespace QuickSign.EntityFrameworkCore.Configurations;
 /// </summary>
 public sealed class CertificateConfiguration : IEntityTypeConfiguration<Certificate>
 {
+    private static readonly JsonSerializerOptions AppearanceJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
     public void Configure(EntityTypeBuilder<Certificate> builder)
     {
         builder.ToTable("certificates");
@@ -78,6 +85,26 @@ public sealed class CertificateConfiguration : IEntityTypeConfiguration<Certific
             .HasColumnName("never_expires")
             .HasDefaultValue(false)
             .IsRequired();
+
+        var appearanceComparer = new ValueComparer<SigningAppearance>(
+            (l, r) => Equals(l, r),
+            v => v.GetHashCode(),
+            v => JsonSerializer.Deserialize<SigningAppearance>(
+                     JsonSerializer.Serialize(v, AppearanceJsonOptions),
+                     AppearanceJsonOptions)
+                 ?? SigningAppearance.CreateDefault());
+
+        builder.Property(x => x.SigningAppearance)
+            .HasColumnName("signing_appearance")
+            .HasColumnType("jsonb")
+            .IsRequired(false)
+            .HasConversion(
+                v => JsonSerializer.Serialize(v, AppearanceJsonOptions),
+                v => string.IsNullOrWhiteSpace(v)
+                    ? SigningAppearance.CreateDefault()
+                    : JsonSerializer.Deserialize<SigningAppearance>(v, AppearanceJsonOptions)
+                      ?? SigningAppearance.CreateDefault())
+            .Metadata.SetValueComparer(appearanceComparer);
 
         // Ensure at most one active default certificate exists per user at the database level
         builder.HasIndex(x => x.UserId)

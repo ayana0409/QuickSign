@@ -21,5 +21,6 @@ public interface ICertificateManager
         string? ownerEmail = null,
         bool neverExpires = false,
         bool isDefault = false,
-        bool bypassActiveLimit = false);
+        bool bypassActiveLimit = false,
+        SigningAppearance? signingAppearance = null);
 }

@@ -141,6 +141,10 @@ namespace QuickSign.EntityFrameworkCore.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("serial_number");
 
+                    b.Property<string>("SigningAppearance")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("signing_appearance");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
