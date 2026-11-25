@@ -9,6 +9,7 @@ import {
   CircleNotch,
   Plus,
   Prohibit,
+  SlidersHorizontal,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -17,9 +18,15 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FormField } from "@/components/ui/form-field";
 import { IslandButton } from "@/components/ui/island-button";
 import { ModalDialog } from "@/components/ui/modal-dialog";
+import { SigningAppearanceEditor } from "@/features/certificates/components/signing-appearance-editor";
+import {
+  DEFAULT_SIGNING_APPEARANCE,
+  normalizeSigningAppearance,
+} from "@/features/certificates/utils/appearance-geometry";
 import type {
   CertificateResponseDto,
   KeyAlgorithmType,
+  SigningAppearanceDto,
 } from "@/features/certificates/types/certificate.types";
 import { mapErrorMessage } from "@/i18n/map-error-message";
 import { useTranslation } from "@/i18n/language-context";
@@ -39,8 +46,20 @@ export function CertificatesManager() {
   const [validityDays, setValidityDays] = useState("365");
   const [neverExpires, setNeverExpires] = useState(false);
   const [isDefaultOnIssue, setIsDefaultOnIssue] = useState(false);
+  const [customizeIssueAppearance, setCustomizeIssueAppearance] = useState(false);
+  const [issueAppearance, setIssueAppearance] = useState<SigningAppearanceDto>(
+    DEFAULT_SIGNING_APPEARANCE
+  );
   const [issueError, setIssueError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
+
+  // Edit appearance modal state
+  const [appearanceTarget, setAppearanceTarget] = useState<CertificateResponseDto | null>(null);
+  const [editAppearance, setEditAppearance] = useState<SigningAppearanceDto>(
+    DEFAULT_SIGNING_APPEARANCE
+  );
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const [savingAppearance, setSavingAppearance] = useState(false);
 
   // Set default state
   const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
@@ -104,17 +123,38 @@ export function CertificatesManager() {
         validityDays: neverExpires ? 365 : days,
         neverExpires,
         isDefault: neverExpires && isDefaultOnIssue,
+        signingAppearance: customizeIssueAppearance ? issueAppearance : undefined,
       });
       setIssueOpen(false);
       setSubjectName("");
       setValidityDays("365");
       setNeverExpires(false);
       setIsDefaultOnIssue(false);
+      setCustomizeIssueAppearance(false);
+      setIssueAppearance(DEFAULT_SIGNING_APPEARANCE);
       await loadCertificates();
     } catch (err) {
       setIssueError(mapErrorMessage(err, t.errors));
     } finally {
       setIssuing(false);
+    }
+  };
+
+  const handleSaveAppearance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!appearanceTarget) return;
+    setAppearanceError(null);
+    setSavingAppearance(true);
+    try {
+      await certificateService.updateAppearance(appearanceTarget.id, {
+        signingAppearance: editAppearance,
+      });
+      setAppearanceTarget(null);
+      await loadCertificates();
+    } catch (err) {
+      setAppearanceError(mapErrorMessage(err, t.errors));
+    } finally {
+      setSavingAppearance(false);
     }
   };
 
@@ -303,10 +343,42 @@ export function CertificatesManager() {
                       <h2 className="text-base font-semibold text-white break-words">
                         {cert.subjectName}
                       </h2>
+                      {cert.status === 1 && (() => {
+                        const app = normalizeSigningAppearance(cert.signingAppearance);
+                        const ed = t.dashboard.certificates.appearanceEditor;
+                        const summary =
+                          app.mode === "MARGIN"
+                            ? t.dashboard.certificates.appearanceSummaryMargin
+                                .replace("{edge}", ed.edges[app.margin!.edge])
+                                .replace("{scope}", ed.scopes[app.margin!.pageScope])
+                            : t.dashboard.certificates.appearanceSummaryCoord.replace(
+                                "{paper}",
+                                ed.paperSizes[app.paperSize]
+                              );
+                        return (
+                          <p className="text-xs text-zinc-400">
+                            {t.dashboard.certificates.appearanceButton}: {summary}
+                          </p>
+                        );
+                      })()}
                     </div>
 
                     {cert.status === 1 && (
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAppearanceError(null);
+                            setEditAppearance(
+                              normalizeSigningAppearance(cert.signingAppearance)
+                            );
+                            setAppearanceTarget(cert);
+                          }}
+                          className={uiStyles.button.ghostPill}
+                        >
+                          <SlidersHorizontal size={15} weight="light" />
+                          <span>{t.dashboard.certificates.appearanceButton}</span>
+                        </button>
                         {!cert.isDefault && cert.neverExpires && (
                           <button
                             type="button"
@@ -519,6 +591,25 @@ export function CertificatesManager() {
             />
           )}
 
+          <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={customizeIssueAppearance}
+              disabled={issuing}
+              onChange={(e) => setCustomizeIssueAppearance(e.target.checked)}
+              className="h-4 w-4 rounded border-white/20 bg-white/5 accent-emerald-400"
+            />
+            <span>{t.dashboard.certificates.issueModal.customizeAppearanceToggle}</span>
+          </label>
+
+          {customizeIssueAppearance && (
+            <SigningAppearanceEditor
+              value={issueAppearance}
+              onChange={setIssueAppearance}
+              disabled={issuing}
+            />
+          )}
+
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
             <button
               type="button"
@@ -670,6 +761,49 @@ export function CertificatesManager() {
               label={t.dashboard.certificates.rotateModal.submit}
               loadingLabel={t.dashboard.certificates.rotateModal.submitting}
               isLoading={rotating}
+              className="sm:w-auto"
+            />
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Signing Appearance Modal */}
+      <ModalDialog
+        open={Boolean(appearanceTarget)}
+        onClose={() => setAppearanceTarget(null)}
+        title={t.dashboard.certificates.appearanceModal.title}
+      >
+        <form onSubmit={handleSaveAppearance} className="space-y-4">
+          <p className="text-xs text-zinc-400">
+            {t.dashboard.certificates.appearanceModal.note}
+          </p>
+
+          {appearanceError && (
+            <div className={uiStyles.alert.error} role="alert">
+              <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+              <span>{appearanceError}</span>
+            </div>
+          )}
+
+          <SigningAppearanceEditor
+            value={editAppearance}
+            onChange={setEditAppearance}
+            disabled={savingAppearance}
+          />
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setAppearanceTarget(null)}
+              className={uiStyles.button.ghostPill}
+            >
+              {t.dashboard.certificates.appearanceModal.cancel}
+            </button>
+            <IslandButton
+              type="submit"
+              label={t.dashboard.certificates.appearanceModal.submit}
+              loadingLabel={t.dashboard.certificates.appearanceModal.submitting}
+              isLoading={savingAppearance}
               className="sm:w-auto"
             />
           </div>

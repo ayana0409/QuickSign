@@ -50,6 +50,8 @@
       "reasonPlaceholder": "Ví dụ: Phê duyệt hợp đồng",
       "locationLabel": "Địa điểm (tùy chọn)",
       "locationPlaceholder": "Ví dụ: Hà Nội, Việt Nam",
+      "overrideAppearance": "Tùy chỉnh vị trí ký cho riêng tệp này",
+      "overrideAppearanceHint": "Chỉ áp dụng cho lần ký này, không làm thay đổi cấu hình mặc định của chứng thư.",
       "pdfDropTitle": "Chọn hoặc kéo thả tệp PDF cần ký",
       "pdfDropHint": "Tối đa 20 MB",
       "submitPdf": "Ký và tải tệp về",
@@ -82,6 +84,9 @@
     "setDefaultButton": "Đặt làm mặc định",
     "settingDefault": "Đang cập nhật...",
     "rotateButton": "Xoay vòng",
+    "appearanceButton": "Vị trí ký",
+    "appearanceSummaryCoord": "Khung trang cuối ({paper})",
+    "appearanceSummaryMargin": "Mép {edge} · {scope}",
     "limitReached": "Đã đạt giới hạn tối đa 5 chữ ký đang hoạt động.",
     "emptyTitle": "Chưa có chữ ký nào",
     "emptyDesc": "Tạo chữ ký đầu tiên để bắt đầu ký văn bản và dữ liệu điện tử.",
@@ -116,9 +121,56 @@
       "validityInvalid": "Thời hạn phải từ 1 đến 3650 ngày.",
       "neverExpiresLabel": "Không hết hạn (chứng thư dài hạn)",
       "setDefaultLabel": "Đặt làm chứng thư mặc định ngay",
+      "customizeAppearanceToggle": "Thiết lập vị trí ký & khổ giấy PDF",
       "submit": "Xác nhận tạo",
       "submitting": "Đang khởi tạo...",
       "cancel": "Hủy"
+    },
+    "appearanceModal": {
+      "title": "Thiết kế vị trí ký & khổ giấy PDF",
+      "note": "Thay đổi chỉ áp dụng cho các tệp PDF ký mới, không ảnh hưởng tới văn bản đã phát hành.",
+      "submit": "Lưu vị trí ký",
+      "submitting": "Đang lưu...",
+      "cancel": "Đóng"
+    },
+    "appearanceEditor": {
+      "paperSizeLabel": "Khổ giấy tham chiếu (xem trước)",
+      "paperHint": "Khi ký thật, hệ thống luôn đọc đúng khổ giấy thực tế của từng trang PDF và không tự ý cắt trang.",
+      "paperSizes": {
+        "AUTO": "Tự động theo tệp PDF",
+        "A4_PORTRAIT": "A4 dọc (595 × 842 pt)",
+        "A4_LANDSCAPE": "A4 ngang (842 × 595 pt)",
+        "LETTER": "Letter (612 × 792 pt)",
+        "CUSTOM": "Tùy chỉnh kích thước"
+      },
+      "customWidth": "Rộng (pt)",
+      "customHeight": "Cao (pt)",
+      "modeCoordinate": "Tọa độ trang cuối",
+      "modeMargin": "Bám 4 mép giấy",
+      "presetsLabel": "Đặt nhanh",
+      "presetBottomRight": "Góc dưới phải",
+      "presetBottomLeft": "Góc dưới trái",
+      "presetBottomCenter": "Giữa cuối trang",
+      "boxWidth": "Rộng khung (pt)",
+      "boxHeight": "Cao khung (pt)",
+      "dragHint": "Bấm hoặc kéo khung chữ ký trực tiếp trên trang giấy mẫu bên dưới.",
+      "edgeLabel": "Cạnh giấy hiển thị",
+      "edges": {
+        "BOTTOM": "Mép dưới",
+        "TOP": "Mép trên",
+        "LEFT": "Mép trái (xoay 90°)",
+        "RIGHT": "Mép phải (xoay 90°)"
+      },
+      "offsetLabel": "Cách mép giấy ({pt} pt)",
+      "pageScopeLabel": "Phạm vi trang đóng dấu",
+      "scopes": {
+        "ALL_PAGES": "Tất cả các trang",
+        "LAST_PAGE": "Chỉ trang cuối"
+      },
+      "showQrLabel": "Hiển thị thêm mã QR ở góc mép",
+      "includeVerifyLinkLabel": "Nhúng liên kết xác minh có thể bấm trực tiếp trên PDF",
+      "previewPageLabel": "Trang cuối (mô phỏng)",
+      "previewBadge": "Chữ ký số + QR"
     },
     "rotateModal": {
       "title": "Xoay vòng chữ ký mặc định",

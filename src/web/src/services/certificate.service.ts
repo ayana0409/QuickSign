@@ -5,6 +5,7 @@ import type {
   RevokeCertificateRequestDto,
   RotateCertificateRequestDto,
   RotateCertificateResponseDto,
+  UpdateCertificateAppearanceRequestDto,
 } from "@/features/certificates/types/certificate.types";
 
 export const certificateService = {
@@ -47,6 +48,16 @@ export const certificateService = {
   ): Promise<RotateCertificateResponseDto> {
     return dotnetHttpClient.post<RotateCertificateResponseDto>(
       `/certificates/${encodeURIComponent(id)}/rotate`,
+      input
+    );
+  },
+
+  updateAppearance(
+    id: string,
+    input: UpdateCertificateAppearanceRequestDto
+  ): Promise<CertificateResponseDto> {
+    return dotnetHttpClient.put<CertificateResponseDto>(
+      `/certificates/${encodeURIComponent(id)}/appearance`,
       input
     );
   },

@@ -17,7 +17,15 @@ import { DoubleBezelCard } from "@/components/ui/double-bezel-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FormField } from "@/components/ui/form-field";
 import { IslandButton } from "@/components/ui/island-button";
-import type { CertificateResponseDto } from "@/features/certificates/types/certificate.types";
+import { SigningAppearanceEditor } from "@/features/certificates/components/signing-appearance-editor";
+import {
+  DEFAULT_SIGNING_APPEARANCE,
+  normalizeSigningAppearance,
+} from "@/features/certificates/utils/appearance-geometry";
+import type {
+  CertificateResponseDto,
+  SigningAppearanceDto,
+} from "@/features/certificates/types/certificate.types";
 import type { SignJsonResponse } from "@/features/signing/types/signing.types";
 import { validatePdfFile } from "@/features/verification/utils/file-guard";
 import { mapErrorMessage } from "@/i18n/map-error-message";
@@ -37,6 +45,10 @@ export function SigningStudio() {
   const [mode, setMode] = useState<SignMode>("pdf");
 
   const [selectedCertId, setSelectedCertId] = useState("");
+  const [overrideAppearance, setOverrideAppearance] = useState(false);
+  const [pdfAppearance, setPdfAppearance] = useState<SigningAppearanceDto>(
+    DEFAULT_SIGNING_APPEARANCE
+  );
   const [reason, setReason] = useState("");
   const [location, setLocation] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -96,6 +108,7 @@ export function SigningStudio() {
         certificateId: selectedCertId || undefined,
         reason: reason.trim() || undefined,
         location: location.trim() || undefined,
+        appearance: overrideAppearance ? pdfAppearance : undefined,
       });
 
       // Trigger automatic browser download and immediately revoke object URL
@@ -271,6 +284,46 @@ export function SigningStudio() {
                     onChange={(e) => setLocation(e.target.value)}
                     disabled={submitting}
                   />
+                </div>
+
+                <div className="space-y-3">
+                  <label className="flex items-start gap-2.5 text-xs text-zinc-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={overrideAppearance}
+                      disabled={submitting}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setOverrideAppearance(checked);
+                        if (checked) {
+                          const activeCert =
+                            certs.find((c) => c.id === selectedCertId) ??
+                            certs.find((c) => c.isDefault) ??
+                            certs[0];
+                          setPdfAppearance(
+                            normalizeSigningAppearance(activeCert?.signingAppearance)
+                          );
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 rounded border-white/20 bg-white/5 accent-emerald-400"
+                    />
+                    <span className="space-y-0.5">
+                      <span className="block font-medium text-zinc-100">
+                        {t.dashboard.sign.form.overrideAppearance}
+                      </span>
+                      <span className="block text-[11px] text-zinc-400">
+                        {t.dashboard.sign.form.overrideAppearanceHint}
+                      </span>
+                    </span>
+                  </label>
+
+                  {overrideAppearance && (
+                    <SigningAppearanceEditor
+                      value={pdfAppearance}
+                      onChange={setPdfAppearance}
+                      disabled={submitting}
+                    />
+                  )}
                 </div>
 
                 <label

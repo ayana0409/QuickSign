@@ -74,6 +74,7 @@ Khi xảy ra lỗi (HTTP Status $4\text{xx}$ hoặc $5\text{xx}$), tất cả c�
 | | | `/api/v1/certificates/{id}/revoke` | `PUT` | Đã có (.NET) | Thu hồi chứng thư số (chặn user thu hồi trực tiếp cert mặc định) |
 | | | `/api/v1/certificates/{id}/set-default` | `PUT` | Đã có (.NET) | Đặt chứng thư không hết hạn làm mặc định |
 | | | `/api/v1/certificates/{id}/rotate` | `POST` | Đã có (.NET) | Xoay vòng chứng thư mặc định (cấp mới không hết hạn & thu hồi cert cũ nguyên tử) |
+| | | `/api/v1/certificates/{id}/appearance` | `PUT` | Đã có (.NET) | Cập nhật cấu hình vị trí ký & khổ giấy PDF (`signingAppearance`) |
 | **III** | **API Keys** | `/api/v1/api-keys` | `GET` | Đã có (.NET) | Danh sách API Key của tôi |
 | | | `/api/v1/api-keys` | `POST` | Đã có (.NET) | Tạo mới API Key tích hợp |
 | | | `/api/v1/api-keys/{id}` | `DELETE` | Đã có (.NET) | Vô hiệu hóa / Xóa API Key |
@@ -352,6 +353,17 @@ Mảng danh sách các chứng thư số (`Array of CertificateResponseDto`).
 }
 ```
 * **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_NOT_DEFAULT` (400), `INVALID_REVOCATION_TIMESTAMP` (400), `DATABASE_ERROR` (500).
+
+---
+
+### 3.7. Cập Nhật Vị Trí Ký & Khổ Giấy PDF (Update Signing Appearance)
+* **URL:** `/api/v1/certificates/{id}/appearance`
+* **Method:** `PUT`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Lưu cấu hình `signingAppearance` dạng JSONB cho chứng thư đang `ACTIVE`. Không ảnh hưởng các tài liệu đã ký trong quá khứ. Go Crypto Engine cũng hỗ trợ form field `appearance` (JSON string) trên `POST /api/v1/sign/pdf` để ghi đè cho riêng từng tệp.
+* **Request Body:** `{ "signingAppearance": { "paperSize": "A4_PORTRAIT|A4_LANDSCAPE|LETTER|AUTO|CUSTOM", "customPaper": { "widthPt": 595, "heightPt": 842 }, "mode": "COORDINATE|MARGIN", "coordinate": { "pageTarget": "LAST", "xRatio": 0.60, "yRatio": 0.05, "widthPt": 200, "heightPt": 60 }, "margin": { "edge": "BOTTOM|TOP|LEFT|RIGHT", "offsetPt": 14, "pageScope": "ALL_PAGES|LAST_PAGE", "showQr": false }, "includeVerifyLink": true } }`
+* **Response Thành Công (`200 OK`):** `CertificateResponseDto` đã cập nhật.
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `INVALID_SIGNING_APPEARANCE` (400).
 Phản hồi không có nội dung body (Status 204). Chứng thư chuyển trạng thái `Revoked` (`status: 3`) và cache trên Redis bị xóa ngay lập tức.
 
 #### Mã Lỗi Thường Gặp
@@ -489,6 +501,17 @@ Mảng danh sách các API Key (`Array of ApiKeyItemDto`). Khóa bí mật đã 
 }
 ```
 * **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_NOT_DEFAULT` (400), `INVALID_REVOCATION_TIMESTAMP` (400), `DATABASE_ERROR` (500).
+
+---
+
+### 3.7. Cập Nhật Vị Trí Ký & Khổ Giấy PDF (Update Signing Appearance)
+* **URL:** `/api/v1/certificates/{id}/appearance`
+* **Method:** `PUT`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Lưu cấu hình `signingAppearance` dạng JSONB cho chứng thư đang `ACTIVE`. Không ảnh hưởng các tài liệu đã ký trong quá khứ. Go Crypto Engine cũng hỗ trợ form field `appearance` (JSON string) trên `POST /api/v1/sign/pdf` để ghi đè cho riêng từng tệp.
+* **Request Body:** `{ "signingAppearance": { "paperSize": "A4_PORTRAIT|A4_LANDSCAPE|LETTER|AUTO|CUSTOM", "customPaper": { "widthPt": 595, "heightPt": 842 }, "mode": "COORDINATE|MARGIN", "coordinate": { "pageTarget": "LAST", "xRatio": 0.60, "yRatio": 0.05, "widthPt": 200, "heightPt": 60 }, "margin": { "edge": "BOTTOM|TOP|LEFT|RIGHT", "offsetPt": 14, "pageScope": "ALL_PAGES|LAST_PAGE", "showQr": false }, "includeVerifyLink": true } }`
+* **Response Thành Công (`200 OK`):** `CertificateResponseDto` đã cập nhật.
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `INVALID_SIGNING_APPEARANCE` (400).
 Phản hồi không có nội dung body (Status 204). Key bị vô hiệu hóa ngay trong PostgreSQL và bản ghi cache `qs_key:{hash}` trên Redis bị xóa tức thì.
 
 #### Mã Lỗi Thường Gặp
@@ -755,6 +778,17 @@ Toàn bộ các endpoint trong nhóm này bắt buộc người dùng phải có
 }
 ```
 * **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `CERT_NOT_DEFAULT` (400), `INVALID_REVOCATION_TIMESTAMP` (400), `DATABASE_ERROR` (500).
+
+---
+
+### 3.7. Cập Nhật Vị Trí Ký & Khổ Giấy PDF (Update Signing Appearance)
+* **URL:** `/api/v1/certificates/{id}/appearance`
+* **Method:** `PUT`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>`)
+* **Ghi chú:** Lưu cấu hình `signingAppearance` dạng JSONB cho chứng thư đang `ACTIVE`. Không ảnh hưởng các tài liệu đã ký trong quá khứ. Go Crypto Engine cũng hỗ trợ form field `appearance` (JSON string) trên `POST /api/v1/sign/pdf` để ghi đè cho riêng từng tệp.
+* **Request Body:** `{ "signingAppearance": { "paperSize": "A4_PORTRAIT|A4_LANDSCAPE|LETTER|AUTO|CUSTOM", "customPaper": { "widthPt": 595, "heightPt": 842 }, "mode": "COORDINATE|MARGIN", "coordinate": { "pageTarget": "LAST", "xRatio": 0.60, "yRatio": 0.05, "widthPt": 200, "heightPt": 60 }, "margin": { "edge": "BOTTOM|TOP|LEFT|RIGHT", "offsetPt": 14, "pageScope": "ALL_PAGES|LAST_PAGE", "showQr": false }, "includeVerifyLink": true } }`
+* **Response Thành Công (`200 OK`):** `CertificateResponseDto` đã cập nhật.
+* **Mã lỗi:** `CERT_NOT_FOUND` (404), `UNAUTHORIZED_CERTIFICATE_ACCESS` (403), `CERT_INACTIVE` (400), `INVALID_SIGNING_APPEARANCE` (400).
 Phản hồi không có nội dung body (Status 204).
 
 ---

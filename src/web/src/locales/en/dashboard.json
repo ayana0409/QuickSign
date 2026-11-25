@@ -50,6 +50,8 @@
       "reasonPlaceholder": "Example: Contract approval",
       "locationLabel": "Location (optional)",
       "locationPlaceholder": "Example: Hanoi, Vietnam",
+      "overrideAppearance": "Customize signature placement for this file only",
+      "overrideAppearanceHint": "Applies only to this document without modifying the certificate's saved appearance.",
       "pdfDropTitle": "Choose or drop a PDF file to sign",
       "pdfDropHint": "Up to 20 MB",
       "submitPdf": "Sign and download PDF",
@@ -82,6 +84,9 @@
     "setDefaultButton": "Set as default",
     "settingDefault": "Updating...",
     "rotateButton": "Rotate",
+    "appearanceButton": "Placement",
+    "appearanceSummaryCoord": "Last-page box ({paper})",
+    "appearanceSummaryMargin": "{edge} edge · {scope}",
     "limitReached": "You have reached the limit of 5 active signatures.",
     "emptyTitle": "No signatures yet",
     "emptyDesc": "Create your first signature to start signing documents and records.",
@@ -116,9 +121,56 @@
       "validityInvalid": "Validity must be between 1 and 3650 days.",
       "neverExpiresLabel": "Never expires (long-term signature)",
       "setDefaultLabel": "Set as default immediately",
+      "customizeAppearanceToggle": "Configure PDF signature placement & paper size",
       "submit": "Create signature",
       "submitting": "Creating...",
       "cancel": "Cancel"
+    },
+    "appearanceModal": {
+      "title": "PDF signature placement & paper size",
+      "note": "Changes apply only to newly signed PDFs and never alter previously issued documents.",
+      "submit": "Save placement",
+      "submitting": "Saving...",
+      "cancel": "Close"
+    },
+    "appearanceEditor": {
+      "paperSizeLabel": "Reference paper size (preview)",
+      "paperHint": "During signing, QuickSign always reads each PDF page's actual dimensions and never crops or resizes pages.",
+      "paperSizes": {
+        "AUTO": "Auto-detect from PDF",
+        "A4_PORTRAIT": "A4 Portrait (595 × 842 pt)",
+        "A4_LANDSCAPE": "A4 Landscape (842 × 595 pt)",
+        "LETTER": "Letter (612 × 792 pt)",
+        "CUSTOM": "Custom dimensions"
+      },
+      "customWidth": "Width (pt)",
+      "customHeight": "Height (pt)",
+      "modeCoordinate": "Last-page coordinates",
+      "modeMargin": "Page margin banner",
+      "presetsLabel": "Quick placement",
+      "presetBottomRight": "Bottom right",
+      "presetBottomLeft": "Bottom left",
+      "presetBottomCenter": "Bottom center",
+      "boxWidth": "Box width (pt)",
+      "boxHeight": "Box height (pt)",
+      "dragHint": "Click or drag the signature box directly on the preview sheet below.",
+      "edgeLabel": "Target margin edge",
+      "edges": {
+        "BOTTOM": "Bottom edge",
+        "TOP": "Top edge",
+        "LEFT": "Left edge (90°)",
+        "RIGHT": "Right edge (90°)"
+      },
+      "offsetLabel": "Edge offset ({pt} pt)",
+      "pageScopeLabel": "Target page scope",
+      "scopes": {
+        "ALL_PAGES": "All pages",
+        "LAST_PAGE": "Last page only"
+      },
+      "showQrLabel": "Include compact QR code at the edge corner",
+      "includeVerifyLinkLabel": "Embed clickable verification link (URI) inside PDF",
+      "previewPageLabel": "Last page (preview)",
+      "previewBadge": "Digital Signature + QR"
     },
     "rotateModal": {
       "title": "Rotate default signature",

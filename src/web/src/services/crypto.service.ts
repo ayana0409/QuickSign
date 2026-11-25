@@ -51,6 +51,9 @@ export const cryptoService = {
     if (input.location) {
       formData.append("location", input.location);
     }
+    if (input.appearance) {
+      formData.append("appearance", JSON.stringify(input.appearance));
+    }
 
     const baseName = input.file.name.replace(/\.pdf$/i, "") || "document";
     return goCryptoHttpClient.postAuthenticatedBlob(

@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-24-SIGNING-APPEARANCE-PAPER-SIZE`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-24-signing-appearance-and-paper-size.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa viết code ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai & kiểm thử đầy đủ)*
 * **Điều Kiện Tiên Quyết:** Đã hoàn tất `docs/plans/archived/2026-11-24-default-certificate-selection.md`. Cần vượt qua **Bước 3a (POC tương thích thư viện PDF)** trước khi mở rộng toàn bộ UI.
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Bổ sung 4 Enums (`PaperSizeType`, `SigningAppearanceMode`, `MarginEdgeType`, `SigningPageScopeType`), Value Object `SigningAppearance`, cột `certificates.signing_appearance` (`jsonb`) + EF Core Migration `AddCertificateSigningAppearance`, kế thừa `SigningAppearance` khi xoay vòng chứng thư mặc định (`RotateDefaultCertificateAsync`), FluentValidation (đồng thời fix `ValidityDays` khi `NeverExpires = true`), và API `PUT /api/v1/certificates/{id}/appearance`.
@@ -133,13 +133,13 @@ Cung cấp cấu hình hiển thị chữ ký số linh hoạt cho PDF gồm **2
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi chốt các điểm mở & được duyệt.
-- [ ] **Bước 1 (`.NET` Domain & EF Core):** Tạo 4 Enums, Value Object `SigningAppearance`, cập nhật `Certificate`, `CertificateManager`, `CertificateConfiguration` (`jsonb` + `ValueComparer`), tạo & áp dụng migration `AddCertificateSigningAppearance`.
-- [ ] **Bước 2 (`.NET` Application, Validators & HttpApi):** Tạo DTOs, FluentValidators, cập nhật `CertificateAppService` (`IssueCertificateAsync`, `RotateDefaultCertificateAsync` kế thừa appearance, `UpdateAppearanceAsync` + xóa cache Redis) và `CertificatesController` (`PUT /appearance`); chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
-- [ ] **Bước 3a (`Go` POC Thư Viện PDF — Gate Kỹ Thuật):** Kiểm chứng tương thích thực tế giữa Stage 1 (`pdfcpu` stamp text/QR xoay $0^\circ$/$90^\circ$ + URI Link Annotation + xử lý `/Rotate`/`CropBox` + font TTF tiếng Việt) và Stage 2 (`digitorus/pdfsign` PAdES signing + `VerifyPdfPades` + tamper test).
-- [ ] **Bước 3b (`Go` Full Implementation):** Cập nhật `signing.go`, `verification.go`, `outbound.go`, `pgx_repository.go`, `sign_handler.go`, `signing_service.go`, `stamper.go`, `pades_adapter.go`; chạy `go vet ./...` & `go test -v ./internal/... ./tests/unit/...`.
-- [ ] **Bước 4 (`Next.js` Web Portal):** Tạo `appearance-geometry.ts`, `signing-appearance-editor.tsx`, cập nhật `certificate.types.ts`, `signing.types.ts`, `certificate.service.ts`, `crypto.service.ts`, `certificates-manager.tsx`, `signing-studio.tsx`, `locales/{vi,en}/*`, và `tests/appearance-geometry.test.ts`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
-- [ ] **Bước 5 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
+- [x] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi chốt các điểm mở & được duyệt.
+- [x] **Bước 1 (`.NET` Domain & EF Core):** Tạo 4 Enums, Value Object `SigningAppearance`, cập nhật `Certificate`, `CertificateManager`, `CertificateConfiguration` (`jsonb` + `ValueComparer`), tạo & áp dụng migration `AddCertificateSigningAppearance`.
+- [x] **Bước 2 (`.NET` Application, Validators & HttpApi):** Tạo DTOs, FluentValidators, cập nhật `CertificateAppService` (`IssueCertificateAsync`, `RotateDefaultCertificateAsync` kế thừa appearance, `UpdateAppearanceAsync` + xóa cache Redis) và `CertificatesController` (`PUT /appearance`); chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
+- [x] **Bước 3a (`Go` POC Thư Viện PDF — Gate Kỹ Thuật):** Kiểm chứng tương thích thực tế giữa Stage 1 (`pdfcpu` stamp text/QR xoay $0^\circ$/$90^\circ$ + URI Link Annotation + xử lý `/Rotate`/`CropBox` + font TTF tiếng Việt) và Stage 2 (`digitorus/pdfsign` PAdES signing + `VerifyPdfPades` + tamper test).
+- [x] **Bước 3b (`Go` Full Implementation):** Cập nhật `signing.go`, `verification.go`, `outbound.go`, `pgx_repository.go`, `sign_handler.go`, `signing_service.go`, `stamper.go`, `pades_adapter.go`; chạy `go vet ./...` & `go test -v ./internal/... ./tests/unit/...`.
+- [x] **Bước 4 (`Next.js` Web Portal):** Tạo `appearance-geometry.ts`, `signing-appearance-editor.tsx`, cập nhật `certificate.types.ts`, `signing.types.ts`, `certificate.service.ts`, `crypto.service.ts`, `certificates-manager.tsx`, `signing-studio.tsx`, `locales/{vi,en}/*`, và `tests/appearance-geometry.test.ts`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
+- [x] **Bước 5 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
 
 ---
 

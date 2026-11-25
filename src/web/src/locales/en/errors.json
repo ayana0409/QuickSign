@@ -23,6 +23,7 @@
   "CERT_DEFAULT_MUST_NOT_EXPIRE": "Only non-expiring certificates can be set as default.",
   "CERT_DEFAULT_CANNOT_REVOKE": "Default certificate cannot be revoked directly. Please rotate it or set another non-expiring certificate as default first.",
   "CERT_NOT_DEFAULT": "Rotation is only available for the current default certificate.",
+  "INVALID_SIGNING_APPEARANCE": "Invalid signing appearance or paper size configuration. Please review your settings.",
   "INVALID_PDF_FORMAT": "The uploaded file is not a valid PDF document.",
   "INVALID_JSON_PAYLOAD": "The payload is not valid JSON data.",
   "SIGNING_FAILED": "Document signing process failed.",

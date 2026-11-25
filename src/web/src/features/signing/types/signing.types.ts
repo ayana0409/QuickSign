@@ -1,8 +1,11 @@
+import type { SigningAppearanceDto } from "@/features/certificates/types/certificate.types";
+
 export interface SignPdfInput {
   file: File;
   certificateId?: string;
   reason?: string;
   location?: string;
+  appearance?: SigningAppearanceDto;
 }
 
 export interface SignPdfResult {
