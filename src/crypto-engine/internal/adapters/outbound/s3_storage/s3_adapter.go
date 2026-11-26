@@ -123,6 +123,26 @@ func (a *S3StorageAdapter) ReadSignedDocument(ctx context.Context, storagePath s
 	return data, nil
 }
 
+// DeleteSignedDocument deletes a signed PDF object from S3 by object key.
+// Missing keys (NoSuchKey / 404) are treated as idempotent success so DB reconciliation can self-heal safely.
+func (a *S3StorageAdapter) DeleteSignedDocument(ctx context.Context, storagePath string) error {
+	objectKey := strings.TrimLeft(strings.TrimSpace(storagePath), "/")
+	if objectKey == "" || strings.Contains(objectKey, "..") {
+		return errors.New("invalid S3 storage path")
+	}
+
+	err := a.client.RemoveObject(ctx, a.bucket, objectKey, minio.RemoveObjectOptions{})
+	if err != nil {
+		errResp := minio.ToErrorResponse(err)
+		if errResp.Code == "NoSuchKey" || errResp.StatusCode == 404 {
+			return nil
+		}
+		return fmt.Errorf("failed to delete object '%s' from S3 bucket '%s': %w", objectKey, a.bucket, err)
+	}
+
+	return nil
+}
+
 func (a *S3StorageAdapter) buildObjectKey(userId, docCode string) (string, error) {
 	safeUser := sanitizeKeySegment(userId)
 	safeCode := sanitizeKeySegment(docCode)

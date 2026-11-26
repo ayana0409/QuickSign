@@ -301,13 +301,17 @@ func TestHasPdfMagicHeader_AllowsOffsetWithin1024Bytes(t *testing.T) {
 }
 
 type mockS3Storage struct {
-	mu      sync.RWMutex
-	objects map[string][]byte
-	readErr error
+	mu           sync.RWMutex
+	objects      map[string][]byte
+	readErr      error
+	deleteErrors map[string]error
 }
 
 func newMockS3Storage() *mockS3Storage {
-	return &mockS3Storage{objects: make(map[string][]byte)}
+	return &mockS3Storage{
+		objects:      make(map[string][]byte),
+		deleteErrors: make(map[string]error),
+	}
 }
 
 func (s *mockS3Storage) SaveSignedDocument(_ context.Context, userId, docCode string, content []byte) (string, error) {
@@ -331,6 +335,16 @@ func (s *mockS3Storage) ReadSignedDocument(_ context.Context, storagePath string
 		return nil, domain.ErrDocumentNotFound
 	}
 	return data, nil
+}
+
+func (s *mockS3Storage) DeleteSignedDocument(_ context.Context, storagePath string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err, exists := s.deleteErrors[storagePath]; exists {
+		return err
+	}
+	delete(s.objects, storagePath)
+	return nil
 }
 
 func TestSigningService_SignPdf_AsyncS3UploadUpdatesStoragePath(t *testing.T) {

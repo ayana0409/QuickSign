@@ -86,4 +86,7 @@ type DocumentStoragePort interface {
 
 	// ReadSignedDocument downloads signed document bytes from the given object key.
 	ReadSignedDocument(ctx context.Context, storagePath string) ([]byte, error)
+
+	// DeleteSignedDocument removes a signed document object from S3 storage. Missing objects are treated as idempotent success.
+	DeleteSignedDocument(ctx context.Context, storagePath string) error
 }

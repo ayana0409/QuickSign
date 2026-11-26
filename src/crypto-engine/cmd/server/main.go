@@ -123,8 +123,31 @@ func main() {
 		log.Fatalf("[FATAL] Failed to initialize KeyGenService: %v", err)
 	}
 
+	// 5.5. Initialize S3 Document Storage Adapter (shared by gRPC cleanup and HTTP signing/download)
+	var s3Adapter *s3_storage.S3StorageAdapter
+	if cfg.S3Endpoint != "" && cfg.S3AccessKey != "" && cfg.S3SecretKey != "" {
+		adapter, s3Err := s3_storage.NewS3StorageAdapter(s3_storage.S3Config{
+			Endpoint:  cfg.S3Endpoint,
+			Region:    cfg.S3Region,
+			Bucket:    cfg.S3Bucket,
+			KeyPrefix: cfg.S3KeyPrefix,
+			AccessKey: cfg.S3AccessKey,
+			SecretKey: cfg.S3SecretKey,
+			UseSSL:    cfg.S3UseSSL,
+			PathStyle: cfg.S3PathStyle,
+		})
+		if s3Err != nil {
+			log.Printf("[WARN] Failed to initialize S3 storage adapter: %v. Signed PDFs will not be uploaded or deleted on S3.", s3Err)
+		} else {
+			s3Adapter = adapter
+			log.Printf("[INFO] S3 storage adapter initialized (bucket='%s', prefix='%s', pathStyle=%v).", cfg.S3Bucket, cfg.S3KeyPrefix, cfg.S3PathStyle)
+		}
+	} else {
+		log.Println("[WARN] S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY not configured. Running without S3 PDF storage.")
+	}
+
 	// 6. Setup gRPC Server (Port :50051)
-	cryptoGrpcServer := grpcAdapter.NewCryptoGrpcServer(keyGenService)
+	cryptoGrpcServer := grpcAdapter.NewCryptoGrpcServer(keyGenService, s3Adapter)
 	grpcListener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.GRPCPort))
 	if err != nil {
 		log.Fatalf("[FATAL] Failed to listen on gRPC port %d: %v", cfg.GRPCPort, err)
@@ -138,28 +161,6 @@ func main() {
 	var httpServer *http.Server
 	var signingService *services.SigningService
 	if pgRepo != nil {
-		var s3Adapter *s3_storage.S3StorageAdapter
-		if cfg.S3Endpoint != "" && cfg.S3AccessKey != "" && cfg.S3SecretKey != "" {
-			adapter, s3Err := s3_storage.NewS3StorageAdapter(s3_storage.S3Config{
-				Endpoint:  cfg.S3Endpoint,
-				Region:    cfg.S3Region,
-				Bucket:    cfg.S3Bucket,
-				KeyPrefix: cfg.S3KeyPrefix,
-				AccessKey: cfg.S3AccessKey,
-				SecretKey: cfg.S3SecretKey,
-				UseSSL:    cfg.S3UseSSL,
-				PathStyle: cfg.S3PathStyle,
-			})
-			if s3Err != nil {
-				log.Printf("[WARN] Failed to initialize S3 storage adapter: %v. Signed PDFs will not be uploaded to S3.", s3Err)
-			} else {
-				s3Adapter = adapter
-				log.Printf("[INFO] S3 storage adapter initialized (bucket='%s', prefix='%s', pathStyle=%v).", cfg.S3Bucket, cfg.S3KeyPrefix, cfg.S3PathStyle)
-			}
-		} else {
-			log.Println("[WARN] S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY not configured. Running without S3 PDF storage.")
-		}
-
 		var err error
 		signingService, err = services.NewSigningService(vaultStore, pgRepo, padesAdapter, jwsAdapter, cfg.WebPortalURL)
 		if err != nil {

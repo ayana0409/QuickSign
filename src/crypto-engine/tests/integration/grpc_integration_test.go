@@ -38,7 +38,7 @@ func setupRealVaultGrpcServer(t *testing.T) (pb.CryptoEngineServiceClient, *vaul
 
 	lis := bufconn.Listen(bufconnSize)
 	grpcServer := grpc.NewServer()
-	cryptoServer := grpcAdapter.NewCryptoGrpcServer(keyGenSvc)
+	cryptoServer := grpcAdapter.NewCryptoGrpcServer(keyGenSvc, nil)
 	pb.RegisterCryptoEngineServiceServer(grpcServer, cryptoServer)
 
 	go func() {

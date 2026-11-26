@@ -26,7 +26,7 @@ func setupBufconnGrpcServer(t *testing.T, vaultStore *mockVaultKeyStore) (pb.Cry
 	require.NoError(t, err)
 
 	grpcServer := grpc.NewServer()
-	cryptoServer := grpcAdapter.NewCryptoGrpcServer(keyGenSvc)
+	cryptoServer := grpcAdapter.NewCryptoGrpcServer(keyGenSvc, nil)
 	pb.RegisterCryptoEngineServiceServer(grpcServer, cryptoServer)
 
 	go func() {

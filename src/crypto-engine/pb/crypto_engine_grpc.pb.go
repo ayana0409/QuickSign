@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	CryptoEngineService_GenerateCertificateKeyPair_FullMethodName = "/quicksign.crypto.CryptoEngineService/GenerateCertificateKeyPair"
 	CryptoEngineService_DeleteCertificateKeyPair_FullMethodName   = "/quicksign.crypto.CryptoEngineService/DeleteCertificateKeyPair"
+	CryptoEngineService_DeleteSignedDocuments_FullMethodName      = "/quicksign.crypto.CryptoEngineService/DeleteSignedDocuments"
 )
 
 // CryptoEngineServiceClient is the client API for CryptoEngineService service.
@@ -33,6 +34,8 @@ type CryptoEngineServiceClient interface {
 	GenerateCertificateKeyPair(ctx context.Context, in *GenerateKeyRequest, opts ...grpc.CallOption) (*GenerateKeyResponse, error)
 	// Compensating transaction: Deletes an orphaned private key from Vault if downstream DB persistence fails.
 	DeleteCertificateKeyPair(ctx context.Context, in *DeleteKeyRequest, opts ...grpc.CallOption) (*DeleteKeyResponse, error)
+	// Batch-deletes signed PDF objects from S3 storage and reports deleted vs failed paths for DB sync.
+	DeleteSignedDocuments(ctx context.Context, in *DeleteSignedDocumentsRequest, opts ...grpc.CallOption) (*DeleteSignedDocumentsResponse, error)
 }
 
 type cryptoEngineServiceClient struct {
@@ -63,6 +66,16 @@ func (c *cryptoEngineServiceClient) DeleteCertificateKeyPair(ctx context.Context
 	return out, nil
 }
 
+func (c *cryptoEngineServiceClient) DeleteSignedDocuments(ctx context.Context, in *DeleteSignedDocumentsRequest, opts ...grpc.CallOption) (*DeleteSignedDocumentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSignedDocumentsResponse)
+	err := c.cc.Invoke(ctx, CryptoEngineService_DeleteSignedDocuments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CryptoEngineServiceServer is the server API for CryptoEngineService service.
 // All implementations must embed UnimplementedCryptoEngineServiceServer
 // for forward compatibility.
@@ -73,6 +86,8 @@ type CryptoEngineServiceServer interface {
 	GenerateCertificateKeyPair(context.Context, *GenerateKeyRequest) (*GenerateKeyResponse, error)
 	// Compensating transaction: Deletes an orphaned private key from Vault if downstream DB persistence fails.
 	DeleteCertificateKeyPair(context.Context, *DeleteKeyRequest) (*DeleteKeyResponse, error)
+	// Batch-deletes signed PDF objects from S3 storage and reports deleted vs failed paths for DB sync.
+	DeleteSignedDocuments(context.Context, *DeleteSignedDocumentsRequest) (*DeleteSignedDocumentsResponse, error)
 	mustEmbedUnimplementedCryptoEngineServiceServer()
 }
 
@@ -88,6 +103,9 @@ func (UnimplementedCryptoEngineServiceServer) GenerateCertificateKeyPair(context
 }
 func (UnimplementedCryptoEngineServiceServer) DeleteCertificateKeyPair(context.Context, *DeleteKeyRequest) (*DeleteKeyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteCertificateKeyPair not implemented")
+}
+func (UnimplementedCryptoEngineServiceServer) DeleteSignedDocuments(context.Context, *DeleteSignedDocumentsRequest) (*DeleteSignedDocumentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteSignedDocuments not implemented")
 }
 func (UnimplementedCryptoEngineServiceServer) mustEmbedUnimplementedCryptoEngineServiceServer() {}
 func (UnimplementedCryptoEngineServiceServer) testEmbeddedByValue()                             {}
@@ -146,6 +164,24 @@ func _CryptoEngineService_DeleteCertificateKeyPair_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CryptoEngineService_DeleteSignedDocuments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSignedDocumentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CryptoEngineServiceServer).DeleteSignedDocuments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CryptoEngineService_DeleteSignedDocuments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CryptoEngineServiceServer).DeleteSignedDocuments(ctx, req.(*DeleteSignedDocumentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CryptoEngineService_ServiceDesc is the grpc.ServiceDesc for CryptoEngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -160,6 +196,10 @@ var CryptoEngineService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteCertificateKeyPair",
 			Handler:    _CryptoEngineService_DeleteCertificateKeyPair_Handler,
+		},
+		{
+			MethodName: "DeleteSignedDocuments",
+			Handler:    _CryptoEngineService_DeleteSignedDocuments_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
