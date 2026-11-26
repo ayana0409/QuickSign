@@ -31,6 +31,10 @@ public static class DependencyInjection
         services.AddScoped<IStatisticsAppService, StatisticsAppService>();
         services.AddScoped<IAdminAppService, AdminAppService>();
 
+        // Background Storage Cleanup Queue & Micro-Batch Processor
+        services.AddSingleton<IStorageCleanupJobQueue, StorageCleanupJobQueue>();
+        services.AddScoped<StorageCleanupProcessor>();
+
         return services;
     }
 }

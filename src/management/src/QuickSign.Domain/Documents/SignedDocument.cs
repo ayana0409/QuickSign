@@ -77,4 +77,13 @@ public sealed class SignedDocument : AggregateRoot<Guid>
         if (isTampered) TamperedAlertCount++;
         LastVerifiedAt = timestamp;
     }
+
+    /// <summary>
+    /// Clears the S3 storage path once the underlying signed PDF binary has been purged.
+    /// Cryptographic hashes and verification metadata are intentionally preserved.
+    /// </summary>
+    public void ClearStoragePath()
+    {
+        StoragePath = null;
+    }
 }

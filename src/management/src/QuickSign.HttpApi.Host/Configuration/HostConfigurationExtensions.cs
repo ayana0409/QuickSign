@@ -9,6 +9,7 @@ using QuickSign.Domain;
 using QuickSign.Domain.Shared;
 using QuickSign.EntityFrameworkCore;
 using QuickSign.HttpApi;
+using QuickSign.HttpApi.Host.BackgroundServices;
 using QuickSign.HttpApi.Host.Middlewares;
 using QuickSign.Infrastructure;
 
@@ -86,6 +87,7 @@ public static class HostConfigurationExtensions
         services.AddEntityFrameworkCoreServices(configuration);
         services.AddInfrastructureServices(configuration);
         services.AddHttpApiControllers();
+        services.AddHostedService<StorageCleanupBackgroundService>();
 
         return services;
     }

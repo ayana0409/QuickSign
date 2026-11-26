@@ -52,4 +52,6 @@ public static class QuickSignDomainErrorCodes
     public const string VaultCommunicationError = "VAULT_COMMUNICATION_ERROR";
     public const string RedisCacheError = "REDIS_CACHE_ERROR";
     public const string DatabaseError = "DATABASE_ERROR";
+    public const string StorageCleanupFailed = "STORAGE_CLEANUP_FAILED";
+    public const string StorageCleanupAlreadyRunning = "STORAGE_CLEANUP_ALREADY_RUNNING";
 }

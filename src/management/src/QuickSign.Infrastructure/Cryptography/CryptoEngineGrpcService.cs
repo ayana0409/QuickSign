@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.Retry;
+using QuickSign.Application.Contracts.DTOs.Admin;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.Infrastructure;
 using QuickSign.Domain.Exceptions;
@@ -132,6 +133,47 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
         {
             _logger.LogCritical(ex, "Compensating Transaction FAILED with exception for Vault path {VaultPath}.", vaultKeyPath);
             return false;
+        }
+    }
+
+    public async Task<DeleteSignedDocumentsResultDto> DeleteSignedDocumentsAsync(
+        IReadOnlyCollection<string> storagePaths,
+        CancellationToken cancellationToken = default)
+    {
+        if (storagePaths == null || storagePaths.Count == 0)
+        {
+            return new DeleteSignedDocumentsResultDto
+            {
+                Success = true,
+                DeletedPaths = [],
+                FailedPaths = []
+            };
+        }
+
+        var request = new DeleteSignedDocumentsRequest();
+        request.StoragePaths.AddRange(storagePaths);
+
+        try
+        {
+            var response = await _retryPolicy.ExecuteAsync(async () =>
+                await _client.DeleteSignedDocumentsAsync(request, cancellationToken: cancellationToken));
+
+            return new DeleteSignedDocumentsResultDto
+            {
+                Success = response.Success,
+                DeletedPaths = response.DeletedPaths.ToArray(),
+                FailedPaths = response.FailedPaths.ToArray(),
+                ErrorMessage = string.IsNullOrWhiteSpace(response.ErrorMessage) ? null : response.ErrorMessage
+            };
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogError(ex, "gRPC transport failure calling Go Crypto Engine DeleteSignedDocuments for {Count} objects.", storagePaths.Count);
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.StorageCleanupFailed,
+                "Unable to communicate with Crypto Engine S3 storage cleanup service.",
+                503,
+                innerException: ex);
         }
     }
 }

@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using QuickSign.Application.Contracts.DTOs.Admin;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Application.Contracts.Services;
@@ -43,5 +45,37 @@ public sealed class AdminController : QuickSignControllerBase
     {
         await _adminAppService.RevokeAnyCertificateAsync(id, input, cancellationToken);
         return NoContent();
+    }
+
+    [HttpGet("storage/summary")]
+    public Task<AdminStorageSummaryDto> GetStorageSummaryAsync(CancellationToken cancellationToken)
+    {
+        return _adminAppService.GetStorageSummaryAsync(cancellationToken);
+    }
+
+    [HttpPost("storage/cleanup/preview")]
+    public Task<StorageCleanupPreviewResponseDto> PreviewStorageCleanupAsync(
+        [FromBody] StorageCleanupRequestDto input,
+        CancellationToken cancellationToken)
+    {
+        return _adminAppService.PreviewStorageCleanupAsync(input, cancellationToken);
+    }
+
+    [HttpPost("storage/cleanup")]
+    [ProducesResponseType(typeof(StorageCleanupJobStatusDto), StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> EnqueueStorageCleanupAsync(
+        [FromBody] StorageCleanupRequestDto input,
+        CancellationToken cancellationToken)
+    {
+        var job = await _adminAppService.EnqueueStorageCleanupAsync(input, cancellationToken);
+        return Accepted($"/api/v1/admin/storage/cleanup/jobs/{job.JobId}", job);
+    }
+
+    [HttpGet("storage/cleanup/jobs/{jobId:guid}")]
+    public Task<StorageCleanupJobStatusDto> GetStorageCleanupJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken)
+    {
+        return _adminAppService.GetStorageCleanupJobAsync(jobId, cancellationToken);
     }
 }

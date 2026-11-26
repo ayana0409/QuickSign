@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using QuickSign.Domain.Documents;
 using QuickSign.Domain.Repositories;
+using QuickSign.Domain.Shared.Documents;
 
 namespace QuickSign.EntityFrameworkCore.Repositories;
 
@@ -79,6 +80,98 @@ public sealed class EfCoreSignedDocumentRepository : ISignedDocumentRepository
             .FirstOrDefaultAsync(cancellationToken);
 
         return stats ?? new SystemDocumentStats(0, 0, 0, 0);
+    }
+
+    public async Task<StorageSummaryStats> GetStorageSummaryAsync(CancellationToken cancellationToken = default)
+    {
+        // Aggregate PDF binary storage distribution directly in PostgreSQL without loading entities.
+        var summary = await _dbContext.SignedDocuments
+            .AsNoTracking()
+            .Where(x => x.DocType == DocumentType.Pdf)
+            .GroupBy(_ => 1)
+            .Select(g => new StorageSummaryStats(
+                g.Count(),
+                g.Count(x => x.StoragePath != null && x.StoragePath != ""),
+                g.Count(x => x.StoragePath == null || x.StoragePath == "")))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return summary ?? new StorageSummaryStats(0, 0, 0);
+    }
+
+    public Task<int> CountCleanupCandidatesAsync(
+        DateTimeOffset cutoffUtc,
+        string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        return BuildCleanupQuery(cutoffUtc, search, excludeIds: null)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<SignedDocument>> GetCleanupCandidatesAsync(
+        DateTimeOffset cutoffUtc,
+        string? search = null,
+        int maxResultCount = 20,
+        IReadOnlyCollection<Guid>? excludeIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedMax = Math.Clamp(maxResultCount, 1, 200);
+
+        return await BuildCleanupQuery(cutoffUtc, search, excludeIds)
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .Take(normalizedMax)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<int> ClearStoragePathsAsync(
+        IReadOnlyCollection<Guid> documentIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (documentIds == null || documentIds.Count == 0)
+        {
+            return Task.FromResult(0);
+        }
+
+        // Execute a single bulk SQL UPDATE inside the caller's PostgreSQL transaction.
+        return _dbContext.SignedDocuments
+            .Where(x => documentIds.Contains(x.Id))
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(x => x.StoragePath, (string?)null),
+                cancellationToken);
+    }
+
+    private IQueryable<SignedDocument> BuildCleanupQuery(
+        DateTimeOffset cutoffUtc,
+        string? search,
+        IReadOnlyCollection<Guid>? excludeIds)
+    {
+        var query = _dbContext.SignedDocuments
+            .AsNoTracking()
+            .Where(x =>
+                x.DocType == DocumentType.Pdf &&
+                x.StoragePath != null &&
+                x.StoragePath != "" &&
+                x.CreatedAt <= cutoffUtc);
+
+        if (excludeIds is { Count: > 0 })
+        {
+            query = query.Where(x => !excludeIds.Contains(x.Id));
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            var normalizedTerm = term.ToLowerInvariant();
+            var upperTerm = term.ToUpperInvariant();
+            var exactCode = new DocumentCode(upperTerm);
+
+            query = query.Where(x =>
+                x.DocumentCode == exactCode ||
+                x.UserId.ToLower().Contains(normalizedTerm) ||
+                x.DocumentName.ToLower().Contains(normalizedTerm));
+        }
+
+        return query;
     }
 
     public async Task InsertAsync(SignedDocument document, CancellationToken cancellationToken = default)

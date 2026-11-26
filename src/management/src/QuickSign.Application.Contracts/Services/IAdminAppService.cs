@@ -1,3 +1,4 @@
+using QuickSign.Application.Contracts.DTOs.Admin;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Domain.Shared.Certificates;
@@ -14,4 +15,9 @@ public interface IAdminAppService
         int maxResultCount = 20,
         CancellationToken cancellationToken = default);
     Task RevokeAnyCertificateAsync(Guid certificateId, RevokeCertificateRequestDto request, CancellationToken cancellationToken = default);
+
+    Task<AdminStorageSummaryDto> GetStorageSummaryAsync(CancellationToken cancellationToken = default);
+    Task<StorageCleanupPreviewResponseDto> PreviewStorageCleanupAsync(StorageCleanupRequestDto input, CancellationToken cancellationToken = default);
+    Task<StorageCleanupJobStatusDto> EnqueueStorageCleanupAsync(StorageCleanupRequestDto input, CancellationToken cancellationToken = default);
+    Task<StorageCleanupJobStatusDto> GetStorageCleanupJobAsync(Guid jobId, CancellationToken cancellationToken = default);
 }

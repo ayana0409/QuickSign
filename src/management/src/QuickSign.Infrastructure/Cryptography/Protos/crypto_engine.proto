@@ -12,6 +12,9 @@ service CryptoEngineService {
 
   // Compensating transaction: Deletes an orphaned private key from Vault if downstream DB persistence fails.
   rpc DeleteCertificateKeyPair (DeleteKeyRequest) returns (DeleteKeyResponse);
+
+  // Batch-deletes signed PDF objects from S3 storage and reports deleted vs failed paths for DB sync.
+  rpc DeleteSignedDocuments (DeleteSignedDocumentsRequest) returns (DeleteSignedDocumentsResponse);
 }
 
 message GenerateKeyRequest {
@@ -38,4 +41,15 @@ message DeleteKeyRequest {
 message DeleteKeyResponse {
   bool success = 1;
   string message = 2;
+}
+
+message DeleteSignedDocumentsRequest {
+  repeated string storage_paths = 1;
+}
+
+message DeleteSignedDocumentsResponse {
+  bool success = 1;
+  repeated string deleted_paths = 2;
+  repeated string failed_paths = 3;
+  string error_message = 4;
 }
