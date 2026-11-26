@@ -1,5 +1,5 @@
 # KẾ HOẠCH TRIỂN KHAI (IMPLEMENTATION PLAN)
-## DỌN DẸP TỆP PDF ĐÃ KÝ CŨ TRÊN S3 DÀNH CHO QUẢN TRỊ VIÊN (`/admin/storage`)
+## DỌN DẸP TỆP PDF ĐÃ KÝ CŨ CHẠY NỀN DÀNH CHO QUẢN TRỊ VIÊN (`/admin/storage`)
 
 ---
 
@@ -8,32 +8,33 @@
 * **File Kế Hoạch:** `docs/plans/active/2026-11-26-admin-storage-cleanup.md`
 * **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa viết code ứng dụng)*
 * **Phạm Vi Tác Động (Affected Layers):**
-  - `src/management/` — Mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository` (thống kê lưu trữ, truy vấn ứng viên dọn dẹp, bulk clear `storage_path`), mở rộng `crypto_engine.proto` + `ICryptoEngineGrpcService` / `CryptoEngineGrpcService` (`DeleteSignedDocumentsAsync`), bổ sung 3 API trên `AdminController` & `IAdminAppService` / `AdminAppService` (`GET /api/v1/admin/storage/summary`, `POST /api/v1/admin/storage/cleanup/preview`, `POST /api/v1/admin/storage/cleanup`), và unit tests. **Không cần EF Core migration hay bảng DB mới.**
+  - `src/management/` — Mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository`, mở rộng `crypto_engine.proto` + `CryptoEngineGrpcService` (`DeleteSignedDocumentsAsync`), xây dựng **Background Worker (`StorageCleanupBackgroundService` + Bounded `Channel` + Job Status trên Redis/In-Memory)** chạy dọn nền theo từng **Micro-Batch Transaction (20 tệp/batch)** với cơ chế **Retry DB commit 3 lần + Idempotent Reconciliation**, mở 4 API trên `AdminController` (`GET /storage/summary`, `POST /storage/cleanup/preview`, `POST /storage/cleanup` trả **`202 Accepted`** ngay lập tức, `GET /storage/cleanup/jobs/{jobId}`), và unit tests. **Không cần EF Core migration hay bảng DB mới.**
   - `src/crypto-engine/` — Mở rộng `DocumentStoragePort` (`DeleteSignedDocument`) và `S3StorageAdapter` (xóa object trên Garage S3, xem `NoSuchKey`/`404` là thành công idempotent), mở rộng gRPC `CryptoEngineService.DeleteSignedDocuments` (sinh lại `pb/crypto_engine*.pb.go`), và unit tests.
-  - `src/web/` — Tạo trang `/admin/storage` (`AdminStorageManager`), thêm mục điều hướng vào `PortalShell`, mở rộng `admin.types.ts` & `admin.service.ts`, cập nhật `documents-list.tsx` (hiển thị trạng thái tinh tế *"Đã dọn tệp lưu trữ"* thay cho nút Tải về khi PDF có `storagePath == null`), cập nhật i18n `vi`/`en` và Vitest tests.
+  - `src/web/` — Tạo trang `/admin/storage` (`AdminStorageManager` với thanh tiến độ real-time polling mỗi `1.5s`, tự khôi phục tiến độ nếu F5), thêm mục điều hướng vào `PortalShell`, mở rộng `admin.types.ts` & `admin.service.ts`, cập nhật `documents-list.tsx` (hiển thị nhãn *"Đã dọn tệp lưu trữ"* khi PDF có `storagePath == null`), cập nhật i18n `vi`/`en` và Vitest tests.
   - `docs/` — Cập nhật `docs/quicksign_api_specification.md` và `docs/error_codes.md`.
 
 ---
 
-## 2. Mục Tiêu & Quyết Định Thiết Kế (Đã Thống Nhất Qua `/grill-me`)
+## 2. Mục Tiêu & Kiến Trúc Đảm Bảo Tính Nhất Quán (S3 + PostgreSQL)
 
-1. **Bảo toàn 100% tính toàn vẹn xác minh (`/verify` & QR Code):**
-   * Chỉ xóa tệp nhị phân PDF trên **Garage S3** và đặt `signed_documents.storage_path = NULL`.
-   * **Giữ nguyên** toàn bộ bản ghi `signed_documents` (`document_code`, `original_hash`, `signed_hash`, `certificate_id`, `created_at`) và `verification_logs` trong PostgreSQL. Người nhận văn bản đã phát hành vẫn xác minh nguyên vẹn (`VALID`) bình thường.
-   * Không tác động tới tài liệu `JSON/JWS` (vì JWS lưu trong `signature_value`, không lưu trên S3).
-2. **Cơ chế vận hành On-Demand + Xem trước (Dry-Run):**
-   * Quản trị viên bấm **Xem trước (Preview / Dry-Run)** để xem tổng số tệp PDF thỏa điều kiện, ngày tạo cũ nhất/mới nhất trong đợt dọn, và danh sách mẫu các tệp sẽ bị xóa (kèm `documentCode`, `documentName`, `userId`, `createdAt`).
-   * Chỉ khi Admin xác nhận trong Modal xác nhận mới gọi API thực thi dọn dẹp.
-3. **Tiêu chí lọc & Giới hạn an toàn mỗi đợt (Batch Safety):**
-   * `olderThanDays` (bắt buộc, số nguyên từ `1` đến `3650` ngày; UI có preset nhanh `30 / 90 / 180 / 365` ngày + nhập tay).
-   * `search` (tùy chọn, khớp không phân biệt hoa thường trên `user_id`, `document_code`, `document_name` — hỗ trợ dọn riêng 1 user test hoặc toàn hệ thống).
-   * `maxBatchSize` (mặc định `200`, tối đa `500` tệp mỗi lần chạy để tránh timeout HTTP/gRPC; response trả về `remainingCount` nếu vẫn còn tệp thỏa điều kiện để Admin bấm dọn tiếp).
-4. **Kiến trúc `.NET` $\xrightarrow{\text{gRPC}}$ `Go Crypto Engine` $\rightarrow$ Garage S3 (Xử lý Partial Failure an toàn):**
-   * Toàn bộ cấu hình Garage S3 và `minio-go/v7` tiếp tục tập trung duy nhất tại Go Crypto Engine; `.NET` không phải nhân đôi biến môi trường `S3_*` hay thêm SDK mới.
-   * Go nhận danh sách `storage_paths` qua gRPC `DeleteSignedDocuments`, xóa từng object trên S3 bằng worker pool giới hạn đồng thời (tối đa 8 goroutines) và trả về `deleted_paths` + `failed_paths` (lỗi `NoSuchKey`/`404` trên S3 được coi là **idempotent success** để DB dọn sạch `storage_path` mồ côi).
-   * `.NET` **chỉ cập nhật `storage_path = NULL` trong PostgreSQL cho đúng các `documentId` có `storage_path` nằm trong `deleted_paths`**, đảm bảo không bao giờ mất tham chiếu của tệp chưa xóa được trên S3.
-5. **Không tạo bảng DB mới:**
-   * Hiển thị báo cáo kết quả chi tiết ngay sau khi dọn (`deletedCount`, `failedCount`, `remainingCount`, thời gian xử lý) và ghi structured log ở `.NET` (`ILogger<AdminAppService>`) kèm `AdminUserId`, bộ lọc và số lượng tệp đã dọn.
+### 2.1. Phân Tích Bài Toán Distributed Transaction (S3 vs PostgreSQL)
+* **Giới hạn vật lý của S3:** PostgreSQL hỗ trợ ACID transaction (`BEGIN / COMMIT / ROLLBACK`), nhưng **Garage S3 (Object Storage HTTP) không hỗ trợ 2-Phase Commit và không thể rollback sau khi `DeleteObject` thành công**.
+* **Nguyên tắc bất biến được cưỡng chế:**
+  1. **Chỉ xóa tệp nhị phân PDF trên S3** và set `signed_documents.storage_path = NULL` — **giữ nguyên 100%** bản ghi `signed_documents` (`document_code`, `original_hash`, `signed_hash`, `certificate_id`) và `verification_logs` để `/verify` và quét QR luôn hoạt động bình thường.
+  2. **Xóa được trên S3 mới cập nhật DB; không xóa được trên S3 thì bỏ qua:** Go Crypto Engine trả về tường minh `deleted_paths[]` và `failed_paths[]`; `.NET` chỉ cập nhật `storage_path = NULL` trong PostgreSQL cho đúng các bản ghi có `storage_path` nằm trong `deleted_paths[]`. Mọi bản ghi thuộc `failed_paths[]` bị bỏ qua hoàn toàn (giữ nguyên `storage_path`).
+  3. **Xử lý trường hợp "Lỡ xóa S3 thành công nhưng KHÔNG cập nhật DB được":**
+     * **Lớp 1 — Micro-Batch Transaction (20 tệp/lượt):** Thay vì xóa hàng trăm file S3 rồi mới update DB một cục (tăng bán kính ảnh hưởng nếu DB lỗi), worker xử lý từng **micro-batch nhỏ 20 tệp** liên tiếp. Trong mỗi micro-batch, bước cập nhật DB chạy gọn trong **1 PostgreSQL Transaction** (`IUnitOfWork.ExecuteInTransactionAsync` + `ExecuteUpdateAsync`).
+     * **Lớp 2 — Retry Commit DB tức thời (3 lần Exponential Backoff: `500ms` $\rightarrow$ `1000ms` $\rightarrow$ `2000ms`):** Nếu DB chỉ chập chờn ngắn ngay sau khi S3 vừa xóa xong 20 tệp, worker tự thử lại transaction update DB tối đa 3 lần trước khi ghi nhận lỗi.
+     * **Lớp 3 — Tự chữa lành (Idempotent Self-Healing Reconciliation):** Nếu DB vẫn không thể ghi sau 3 lần retry, transaction rollback (DB vẫn giữ `storage_path` cũ), worker cộng dồn `dbSyncPendingCount`, đánh dấu job `COMPLETED_WITH_WARNINGS` và ghi rõ danh sách `DocumentIds` vào structured log. Vì `S3StorageAdapter.DeleteSignedDocument` coi lỗi `NoSuchKey`/`404` là **thành công idempotent**, nên ở lần chạy dọn kế tiếp sau khi DB hồi phục, các bản ghi đó sẽ tự động được S3 xác nhận đã xóa và DB tự cập nhật `storage_path = NULL` sạch sẽ (Eventual Consistency) mà không bao giờ làm hỏng `/verify`!
+
+### 2.2. Kiến Trúc Chạy Nền & Phản Hồi Tức Thì (`202 Accepted`)
+* **Không chặn HTTP Request (`AGENT.md` §5.4):**
+  * Khi Admin bấm xác nhận dọn trên `/admin/storage`, `POST /api/v1/admin/storage/cleanup` chỉ validate tham số (`olderThanDays: 1..3650`, `search`), kiểm tra không có job nào đang chạy, tạo `jobId`, lưu trạng thái `QUEUED` vào Redis (`ICacheService`, TTL 24h, kèm fallback in-memory nếu Redis tạm bận), đẩy vào **Bounded `Channel<StorageCleanupWorkItem>`**, và **trả về ngay `202 Accepted`** trong `< 50ms`.
+* **Single-Worker chống Race Condition:**
+  * `StorageCleanupBackgroundService` (`BackgroundService` của ASP.NET Core) tiêu thụ tuần tự từng job một. Nếu Admin bấm dọn lần 2 khi job trước vẫn đang `QUEUED`/`RUNNING` $\rightarrow$ trả `409 STORAGE_CLEANUP_ALREADY_RUNNING` (kèm `activeJobId` trong `details`) để UI tự động gắn vào theo dõi tiến độ job đang chạy.
+* **Theo dõi tiến độ Real-Time:**
+  * Sau mỗi micro-batch 20 tệp, worker cập nhật trạng thái (`processedCount`, `deletedCount`, `failedCount`, `dbSyncPendingCount`) vào Redis.
+  * Frontend poll `GET /api/v1/admin/storage/cleanup/jobs/{jobId}` mỗi `1.5s` và tự động dừng khi trạng thái là `COMPLETED`, `COMPLETED_WITH_WARNINGS`, hoặc `FAILED`. Nếu Admin F5 trang, `GET /api/v1/admin/storage/summary` trả kèm `activeJob` / `lastJob` để tự khôi phục thanh tiến độ.
 
 ---
 
@@ -43,43 +44,43 @@
 
 | Thành Phần | Trạng Thái | File | Mô Tả Thay Đổi |
 | :--- | :---: | :--- | :--- |
-| Protobuf Schema | `[MODIFY]` | `src/management/src/QuickSign.Infrastructure/Cryptography/Protos/crypto_engine.proto` (và bản đồng bộ nếu có ở Go) | Bổ sung RPC `DeleteSignedDocuments (DeleteSignedDocumentsRequest) returns (DeleteSignedDocumentsResponse)` với `repeated string storage_paths` $\rightarrow$ `bool success`, `repeated string deleted_paths`, `repeated string failed_paths`, `string error_message` |
-| Go Generated PB | `[MODIFY]` | `src/crypto-engine/pb/crypto_engine.pb.go`, `src/crypto-engine/pb/crypto_engine_grpc.pb.go` | Sinh lại mã Go gRPC từ `crypto_engine.proto` bằng `protoc` + `protoc-gen-go` + `protoc-gen-go-grpc` |
+| Protobuf Schema | `[MODIFY]` | `src/management/src/QuickSign.Infrastructure/Cryptography/Protos/crypto_engine.proto` | Bổ sung RPC `DeleteSignedDocuments (DeleteSignedDocumentsRequest) returns (DeleteSignedDocumentsResponse)` với `repeated string storage_paths` $\rightarrow$ `bool success`, `repeated string deleted_paths`, `repeated string failed_paths`, `string error_message` |
+| Go Generated PB | `[MODIFY]` | `src/crypto-engine/pb/crypto_engine.pb.go`, `src/crypto-engine/pb/crypto_engine_grpc.pb.go` | Sinh lại mã Go gRPC từ `crypto_engine.proto` |
 
 ### 3.2. Backend `Go Crypto Engine` (`src/crypto-engine`)
 
 | Thành Phần | Trạng Thái | File | Mô Tả Thay Đổi |
 | :--- | :---: | :--- | :--- |
 | Outbound Port | `[MODIFY]` | `internal/core/ports/outbound.go` | Thêm `DeleteSignedDocument(ctx context.Context, storagePath string) error` vào `DocumentStoragePort` |
-| S3 Adapter | `[MODIFY]` | `internal/adapters/outbound/s3_storage/s3_adapter.go` | Triển khai `DeleteSignedDocument` gọi `client.RemoveObject(...)`, kiểm tra path traversal (`..`), coi `NoSuchKey`/`404` là `nil` (idempotent) |
-| gRPC Server & Main | `[MODIFY]` | `internal/adapters/inbound/grpc/crypto_grpc_server.go`, `cmd/server/main.go` | Inject `ports.DocumentStoragePort` (optional) vào `CryptoGrpcServer`, triển khai `DeleteSignedDocuments` (nếu storage nil trả `success=false`, chạy xóa song song có giới hạn 8 workers, trả rõ `DeletedPaths` & `FailedPaths`) |
-| Tests (`Go`) | `[MODIFY]` | `tests/unit/grpc_server_test.go`, `tests/unit/signing_service_test.go` | Bổ sung mock `DeleteSignedDocument` và unit tests cho `DeleteSignedDocuments` (happy path, partial failure, storage chưa cấu hình) |
+| S3 Adapter | `[MODIFY]` | `internal/adapters/outbound/s3_storage/s3_adapter.go` | Triển khai `DeleteSignedDocument` dùng `client.RemoveObject`, kiểm tra path traversal (`..`), coi `NoSuchKey`/`404` là `nil` (idempotent) |
+| gRPC Server & Main | `[MODIFY]` | `internal/adapters/inbound/grpc/crypto_grpc_server.go`, `cmd/server/main.go` | Inject `ports.DocumentStoragePort` vào `CryptoGrpcServer`, triển khai `DeleteSignedDocuments` (worker pool giới hạn 8 goroutines, trả tách bạch `DeletedPaths` & `FailedPaths`) |
+| Tests (`Go`) | `[MODIFY]` | `tests/unit/grpc_server_test.go`, `tests/unit/signing_service_test.go` | Unit tests cho `DeleteSignedDocuments` (happy path, partial failure, `NoSuchKey` idempotent, storage nil) |
 
 ### 3.3. Backend `.NET Management Service` (`src/management`)
 
 | Layer (Project) | Trạng Thái | File | Mô Tả Thay Đổi |
 | :--- | :---: | :--- | :--- |
-| `QuickSign.Domain.Shared` | `[MODIFY]` | `QuickSignDomainErrorCodes.cs` | Bổ sung `STORAGE_CLEANUP_FAILED` (dùng khi S3 không khả dụng hoặc toàn bộ batch thất bại) |
-| `QuickSign.Domain` | `[NEW]` / `[MODIFY]` | `Documents/StorageSummaryStats.cs`, `Documents/SignedDocument.cs`, `Repositories/ISignedDocumentRepository.cs` | Thêm record `StorageSummaryStats` (`TotalPdfDocuments`, `StoredPdfCount`, `PurgedPdfCount`, `OldestStoredAt`); thêm phương thức `ClearStoragePath()` trên `SignedDocument`; thêm 3 phương thức repository: `GetStorageSummaryAsync`, `GetCleanupCandidatesAsync(DateTimeOffset cutoffUtc, string? search, int limit)`, `CountCleanupCandidatesAsync(DateTimeOffset cutoffUtc, string? search)`, `ClearStoragePathsAsync(IReadOnlyCollection<Guid> documentIds)` |
-| `QuickSign.EntityFrameworkCore` | `[MODIFY]` | `Repositories/EfCoreSignedDocumentRepository.cs` | Triển khai truy vấn read-only `.AsNoTracking()` (chỉ chọn `DocType == Pdf && StoragePath != null && StoragePath != ""` và `CreatedAt <= cutoffUtc`), dùng `ExecuteUpdateAsync` (EF Core bulk update 1 câu SQL `UPDATE signed_documents SET storage_path = NULL WHERE id = ANY(...)`) để đạt hiệu năng tối ưu |
-| `QuickSign.Infrastructure` | `[MODIFY]` | `Cryptography/CryptoEngineGrpcService.cs` | Triển khai `DeleteSignedDocumentsAsync(IReadOnlyCollection<string> storagePaths, CancellationToken)` gọi gRPC sang Go Crypto Engine |
-| `QuickSign.Application.Contracts` | `[NEW]` / `[MODIFY]` | `DTOs/Admin/AdminStorageDtos.cs`, `Infrastructure/ICryptoEngineGrpcService.cs`, `Services/IAdminAppService.cs` | DTOs `AdminStorageSummaryDto`, `StorageCleanupPreviewRequestDto`, `StorageCleanupCandidateDto`, `StorageCleanupPreviewResponseDto`, `StorageCleanupExecuteResponseDto`; thêm `GetStorageSummaryAsync`, `PreviewStorageCleanupAsync`, `ExecuteStorageCleanupAsync` |
-| `QuickSign.Application` | `[MODIFY]` | `Services/AdminAppService.cs` | Triển khai 3 method với `EnsureAdmin()`, validate `olderThanDays` (`1..3650`) & `maxBatchSize` (`1..500`), gọi gRPC batch xóa S3, chỉ clear `storage_path` cho các bản ghi xóa S3 thành công, ghi log audit |
-| `QuickSign.HttpApi` | `[MODIFY]` | `Controllers/AdminController.cs` | Expose `GET /api/v1/admin/storage/summary`, `POST /api/v1/admin/storage/cleanup/preview`, `POST /api/v1/admin/storage/cleanup` |
-| Tests (`.NET`) | `[MODIFY]` | `QuickSign.Application.Tests/Admin/AdminAppServiceTests.cs` | Bổ sung tests cho summary, preview dry-run, execute cleanup (happy path, partial failure chỉ clear DB cho tệp xóa S3 thành công, invalid `olderThanDays`, non-admin `403`) |
+| `QuickSign.Domain.Shared` | `[MODIFY]` | `QuickSignDomainErrorCodes.cs` | Bổ sung `STORAGE_CLEANUP_FAILED` (`503`) và `STORAGE_CLEANUP_ALREADY_RUNNING` (`409`) |
+| `QuickSign.Domain` | `[NEW]` / `[MODIFY]` | `Documents/StorageSummaryStats.cs`, `Documents/SignedDocument.cs`, `Repositories/ISignedDocumentRepository.cs` | Record `StorageSummaryStats`, `ClearStoragePath()`, thêm `GetStorageSummaryAsync`, `CountCleanupCandidatesAsync`, `GetCleanupCandidatesAsync` (hỗ trợ cursor `afterId` hoặc lấy batch theo `created_at ASC`), `ClearStoragePathsAsync(IReadOnlyCollection<Guid> documentIds)` |
+| `QuickSign.EntityFrameworkCore` | `[MODIFY]` | `Repositories/EfCoreSignedDocumentRepository.cs` | Triển khai read-only `.AsNoTracking()` (chỉ chọn `DocType == Pdf && StoragePath != null && StoragePath != ""` và `CreatedAt <= cutoffUtc`), dùng `ExecuteUpdateAsync` (1 câu SQL bulk update) |
+| `QuickSign.Infrastructure` | `[MODIFY]` | `Cryptography/CryptoEngineGrpcService.cs` | Triển khai `DeleteSignedDocumentsAsync(IReadOnlyCollection<string> storagePaths, CancellationToken)` |
+| `QuickSign.Application.Contracts` | `[NEW]` / `[MODIFY]` | `DTOs/Admin/AdminStorageDtos.cs`, `Infrastructure/ICryptoEngineGrpcService.cs`, `Services/IAdminAppService.cs`, `Services/IStorageCleanupJobQueue.cs` | DTOs `AdminStorageSummaryDto`, `StorageCleanupRequestDto`, `StorageCleanupCandidateDto`, `StorageCleanupPreviewResponseDto`, `StorageCleanupJobStatusDto`; contract hàng đợi `IStorageCleanupJobQueue` |
+| `QuickSign.Application` | `[NEW]` / `[MODIFY]` | `Services/StorageCleanupJobQueue.cs`, `Services/StorageCleanupBackgroundService.cs`, `Services/AdminAppService.cs`, `DependencyInjection.cs` | Hàng đợi bounded `Channel`, `StorageCleanupBackgroundService` chạy từng micro-batch 20 tệp (gọi gRPC xóa S3 $\rightarrow$ `ExecuteInTransactionAsync` + retry 3 lần backoff cập nhật DB $\rightarrow$ cập nhật tiến độ Redis); `AdminAppService` xử lý Summary, Preview, Enqueue (`202`), và GetJobStatus |
+| `QuickSign.HttpApi` | `[MODIFY]` | `Controllers/AdminController.cs` | Expose `GET /api/v1/admin/storage/summary`, `POST /api/v1/admin/storage/cleanup/preview`, `POST /api/v1/admin/storage/cleanup` (`202 Accepted`), `GET /api/v1/admin/storage/cleanup/jobs/{jobId}` |
+| Tests (`.NET`) | `[MODIFY]` | `QuickSign.Application.Tests/Admin/AdminAppServiceTests.cs` | Bổ sung unit tests cho Summary, Preview Dry-Run, Enqueue `202` + chặn trùng `409`, và Worker Micro-Batch (happy path, S3 partial failure bỏ qua file lỗi, DB retry 3 lần khi commit lỗi, non-admin `403`) |
 
 ### 3.4. Frontend `Next.js Web Portal` (`src/web`)
 
 | Khu Vực | Trạng Thái | File | Mô Tả Thay Đổi |
 | :--- | :---: | :--- | :--- |
-| Types & Service | `[MODIFY]` | `src/features/admin/types/admin.types.ts`, `src/services/admin.service.ts` | Thêm types & API client `getStorageSummary()`, `previewStorageCleanup(input)`, `executeStorageCleanup(input)` |
-| Admin UI & Nav | `[NEW]` / `[MODIFY]` | `src/app/(admin)/admin/storage/page.tsx`, `src/features/admin/components/admin-storage-manager.tsx`, `src/components/layout/portal-shell.tsx` | Trang `/admin/storage` gồm 3 KPI thẻ lưu trữ, bộ lọc `olderThanDays` (preset 30/90/180/365 + nhập tay) & `search`, nút **Xem trước (Dry-Run)**, bảng danh sách mẫu, nút **Dọn tệp trên S3** mở Modal xác nhận, và banner báo cáo kết quả sau khi chạy; thêm mục **Quản lý lưu trữ** vào `PortalShell` cho Admin |
-| User Documents UI | `[MODIFY]` | `src/features/documents/components/documents-list.tsx` | Khi tài liệu là `PDF` (`docType === 1`) và `!doc.storagePath`: ẩn nút Tải về, hiển thị nhãn tinh tế *"Đã dọn tệp lưu trữ"* để người dùng hiểu rõ file vẫn xác minh bình thường |
-| i18n & Tests | `[MODIFY]` / `[NEW]` | `src/locales/{vi,en}/admin.json`, `src/locales/{vi,en}/dashboard.json`, `src/locales/{vi,en}/errors.json`, `tests/admin-service.test.ts` | Dịch 100% nhãn tự nhiên VI/EN, mã lỗi `STORAGE_CLEANUP_FAILED`, và bổ sung Vitest cho `adminService` storage APIs |
+| Types & Service | `[MODIFY]` | `src/features/admin/types/admin.types.ts`, `src/services/admin.service.ts` | Thêm types & API client `getStorageSummary()`, `previewStorageCleanup(input)`, `enqueueStorageCleanup(input)`, `getStorageCleanupJob(jobId)` |
+| Admin UI & Nav | `[NEW]` / `[MODIFY]` | `src/app/(admin)/admin/storage/page.tsx`, `src/features/admin/components/admin-storage-manager.tsx`, `src/components/layout/portal-shell.tsx` | Trang `/admin/storage`: 3 KPI thẻ lưu trữ, bộ lọc `olderThanDays` (preset 30/90/180/365 + nhập tay) & `search`, nút **Xem trước**, bảng mẫu, Modal xác nhận kích hoạt job chạy nền tức thì, **Thanh tiến độ real-time** (poll `1.5s`, hiện `deleted / failed / dbSyncPending`), và tự khôi phục tiến độ nếu F5; thêm mục **Lưu trữ S3** vào `PortalShell` |
+| User Documents UI | `[MODIFY]` | `src/features/documents/components/documents-list.tsx` | Với tài liệu `PDF` có `!doc.storagePath`: hiển thị nhãn *"Đã dọn tệp lưu trữ"* thay vì nút Tải về lỗi 404 |
+| i18n & Tests | `[MODIFY]` | `src/locales/{vi,en}/admin.json`, `src/locales/{vi,en}/dashboard.json`, `src/locales/{vi,en}/errors.json`, `tests/admin-service.test.ts` | Dịch 100% nhãn tự nhiên VI/EN, 2 mã lỗi mới, và Vitest tests cho `adminService` storage endpoints |
 
 ### 3.5. Tài Liệu (`docs/`)
-* `[MODIFY]` `docs/quicksign_api_specification.md`: Đặc tả 3 endpoint `/api/v1/admin/storage/*`.
-* `[MODIFY]` `docs/error_codes.md`: Đăng ký `STORAGE_CLEANUP_FAILED`.
+* `[MODIFY]` `docs/quicksign_api_specification.md`: Đặc tả 4 endpoint `/api/v1/admin/storage/*` (bao gồm HTTP `202 Accepted`).
+* `[MODIFY]` `docs/error_codes.md`: Đăng ký `STORAGE_CLEANUP_FAILED` và `STORAGE_CLEANUP_ALREADY_RUNNING`.
 
 ---
 
@@ -87,26 +88,25 @@
 
 | Error Code | HTTP Status | Origin Service | Technical Description | Vietnamese UI Message (`vi`) | English UI Message (`en`) |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| `STORAGE_CLEANUP_FAILED` | `502` / `503` | `.NET` / `Go` | S3 storage adapter unavailable or cleanup batch failed | Không thể thực hiện dọn tệp lưu trữ trên S3 lúc này. Vui lòng thử lại sau. | Unable to clean up stored PDF files from S3 right now. Please try again later. |
-
-*(Tái sử dụng `FORBIDDEN_ACCESS` (403) và `INVALID_PAYLOAD` (400) cho kiểm tra quyền Admin và tham số lọc.)*
+| `STORAGE_CLEANUP_FAILED` | `503` | `.NET` / `Go` | S3 storage adapter unavailable or cleanup pipeline failed | Không thể thực hiện dọn tệp lưu trữ trên S3 lúc này. Vui lòng thử lại sau. | Unable to clean up stored PDF files from S3 right now. Please try again later. |
+| `STORAGE_CLEANUP_ALREADY_RUNNING` | `409` | `.NET` | Another storage cleanup background job is already queued or running | Hiện đang có một tiến trình dọn dẹp lưu trữ chạy nền. Vui lòng chờ hoàn tất. | A storage cleanup background job is already running. Please wait for it to finish. |
 
 ---
 
 ## 5. Performance & Background Offloading
-* **Bulk Update SQL (1 Round-Trip):** Sử dụng `ExecuteUpdateAsync` của EF Core (`SET storage_path = NULL WHERE id = ANY(@ids)`) thay vì load từng entity vào ChangeTracker.
-* **Batch Size & Concurrency Cap:** Mỗi lượt dọn giới hạn tối đa `500` tệp (mặc định `200`), Go xóa song song trên S3 với tối đa `8` goroutines để vừa nhanh (vài trăm ms–vài giây) vừa không làm nghẽn Garage S3 hoặc timeout HTTP.
-* **Idempotency:** Xóa đối tượng không còn tồn tại trên S3 (`NoSuchKey` / `404`) được tính là thành công để DB tự dọn sạch `storage_path` mồ côi.
+* **100% Background Offloading (`AGENT.md` §5.4):** `POST /api/v1/admin/storage/cleanup` trả về `202 Accepted` ngay lập tức (`< 50ms`), toàn bộ tác vụ xóa S3 + cập nhật DB chạy trong `StorageCleanupBackgroundService` với `IServiceScopeFactory` (không giữ DbContext lâu, không block HTTP thread).
+* **Micro-Batch 20 tệp + Bulk SQL `ExecuteUpdateAsync`:** Mỗi micro-batch gọi 1 lần gRPC (Go xóa song song tối đa 8 workers trên Garage S3) và 1 lần `UPDATE signed_documents SET storage_path = NULL WHERE id = ANY(...)` trong 1 transaction PostgreSQL, kèm retry 3 lần backoff nếu DB gặp lỗi tạm thời.
+* **Không tạo bảng DB mới:** Trạng thái tiến độ job lưu trên Redis (`ICacheService`, TTL 24 giờ) có fallback in-memory, đủ nhẹ và bền vững qua F5.
 
 ---
 
 ## 6. Execution Checklist
 
 - [ ] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Protobuf & `Go` Crypto Engine):** Cập nhật `crypto_engine.proto`, sinh lại `pb/crypto_engine*.pb.go`, triển khai `S3StorageAdapter.DeleteSignedDocument`, `CryptoGrpcServer.DeleteSignedDocuments`, wiring tại `cmd/server/main.go`, và chạy `go vet ./...` + `go test -v ./internal/... ./tests/unit/...`.
-- [ ] **Bước 2 (`.NET` Domain, EF Core & Infrastructure):** Bổ sung `STORAGE_CLEANUP_FAILED`, `StorageSummaryStats`, `SignedDocument.ClearStoragePath()`, mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository`, và triển khai `CryptoEngineGrpcService.DeleteSignedDocumentsAsync`.
-- [ ] **Bước 3 (`.NET` Application, HttpApi & Tests):** Tạo `AdminStorageDtos`, cập nhật `IAdminAppService`, `AdminAppService`, `AdminController`, bổ sung unit tests trong `AdminAppServiceTests`; chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
-- [ ] **Bước 4 (`Next.js` Web Portal):** Cập nhật `admin.types.ts`, `admin.service.ts`, tạo `/admin/storage` & `AdminStorageManager`, cập nhật `PortalShell`, `documents-list.tsx`, i18n `vi`/`en`, và `tests/admin-service.test.ts`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
+- [ ] **Bước 1 (Protobuf & `Go` Crypto Engine):** Cập nhật `crypto_engine.proto`, sinh lại `pb/crypto_engine*.pb.go`, triển khai `S3StorageAdapter.DeleteSignedDocument`, `CryptoGrpcServer.DeleteSignedDocuments`, wiring tại `cmd/server/main.go`; chạy `go vet ./...` & `go test -v ./internal/... ./tests/unit/...`.
+- [ ] **Bước 2 (`.NET` Domain, EF Core & Infrastructure):** Bổ sung `STORAGE_CLEANUP_FAILED` & `STORAGE_CLEANUP_ALREADY_RUNNING`, `StorageSummaryStats`, `SignedDocument.ClearStoragePath()`, mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository`, và triển khai `CryptoEngineGrpcService.DeleteSignedDocumentsAsync`.
+- [ ] **Bước 3 (`.NET` Background Worker, Application, HttpApi & Tests):** Tạo `AdminStorageDtos`, `IStorageCleanupJobQueue` / `StorageCleanupJobQueue`, `StorageCleanupBackgroundService` (micro-batch 20 + transaction + retry 3 lần), cập nhật `IAdminAppService`, `AdminAppService`, `AdminController` (`202 Accepted` + job polling), và bổ sung unit tests; chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
+- [ ] **Bước 4 (`Next.js` Web Portal):** Cập nhật `admin.types.ts`, `admin.service.ts`, tạo `/admin/storage` & `AdminStorageManager` (có thanh tiến độ real-time), cập nhật `PortalShell`, `documents-list.tsx`, i18n `vi`/`en`, và `tests/admin-service.test.ts`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
 - [ ] **Bước 5 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
 
 ---
@@ -115,10 +115,10 @@
 
 | Nhóm | Kịch Bản Kiểm Thử | Tầng | Kết Quả Kỳ Vọng |
 | :--- | :--- | :---: | :--- |
-| **Happy Path** | Admin gọi `GET /api/v1/admin/storage/summary` | `.NET` | Trả đúng tổng PDF đang lưu trên S3, tổng PDF đã dọn, và mốc `oldestStoredAt` |
-| **Happy Path** | Admin chạy Dry-Run `POST /api/v1/admin/storage/cleanup/preview` với `olderThanDays = 90` | `.NET` | Trả số tệp khớp + danh sách mẫu, **không** gọi gRPC xóa S3 hay sửa DB |
-| **Happy Path** | Admin xác nhận chạy `POST /api/v1/admin/storage/cleanup` | `.NET` & `Go` | Go xóa object trên Garage S3, `.NET` set `storage_path = NULL`, giữ nguyên bản ghi & hash trong PostgreSQL |
-| **Happy Path** | Sau khi dọn S3, người dùng tải tệp PDF gốc lên `/verify` hoặc quét mã QR | `Go` | Vẫn xác minh **`VALID`** bình thường; trên `/documents` không còn hiện nút Tải về lỗi 404 mà hiện nhãn đã dọn |
-| **Edge / Boundary** | Partial failure: 2/3 tệp xóa S3 thành công, 1 tệp lỗi mạng S3 | `.NET` & `Go` | Chỉ 2 bản ghi thành công bị set `storage_path = NULL`; bản ghi lỗi giữ nguyên `storage_path` để thử lại |
-| **Edge / Boundary** | Tệp không còn trên S3 (`NoSuchKey` / `404`) nhưng DB vẫn còn `storage_path` | `Go` & `.NET` | Coi là xóa thành công (idempotent) và dọn sạch `storage_path` trong DB |
-| **Security / Failure** | User thường gọi `/api/v1/admin/storage/*` hoặc truyền `olderThanDays = 0` | `.NET` | Trả `403 FORBIDDEN_ACCESS` hoặc `400 INVALID_PAYLOAD` |
+| **Happy Path** | Admin gọi `POST /api/v1/admin/storage/cleanup` | `.NET` | Trả về ngay **`202 Accepted`** kèm `jobId` & `status = "QUEUED"`; background worker tự động chạy từng micro-batch 20 tệp |
+| **Happy Path** | Worker xử lý micro-batch: S3 xóa thành công 20/20 tệp | `.NET` & `Go` | Cập nhật `storage_path = NULL` trong 1 PostgreSQL transaction; trạng thái job chuyển `COMPLETED`, giữ nguyên metadata/hash để `/verify` vẫn **`VALID`** |
+| **Edge / Boundary** | S3 partial failure: 15/20 tệp xóa được, 5 tệp lỗi S3 | `.NET` & `Go` | Chỉ 15 bản ghi xóa S3 thành công được cập nhật `storage_path = NULL`; 5 bản ghi lỗi bị bỏ qua giữ nguyên `storage_path`; job báo `COMPLETED_WITH_WARNINGS` |
+| **Edge / Boundary** | S3 xóa thành công nhưng DB commit lỗi tạm thời lần 1, thành công lần 2 | `.NET` | Cơ chế retry 3 lần (backoff) tự commit thành công mà không mất đồng bộ |
+| **Edge / Boundary** | S3 xóa thành công nhưng DB lỗi cả 3 lần retry | `.NET` & `Go` | Transaction rollback giữ `storage_path`, tăng `dbSyncPendingCount`, job báo `COMPLETED_WITH_WARNINGS`; lần chạy sau Go coi `NoSuchKey` là thành công idempotent để DB tự chữa lành `storage_path = NULL` |
+| **Security / Failure** | Admin bấm dọn lần 2 khi job trước đang chạy | `.NET` | Trả `409 STORAGE_CLEANUP_ALREADY_RUNNING` kèm `activeJobId` |
+| **Security / Failure** | User thường gọi `/api/v1/admin/storage/*` hoặc `olderThanDays = 0` | `.NET` | Trả `403 FORBIDDEN_ACCESS` hoặc `400 INVALID_PAYLOAD` |
