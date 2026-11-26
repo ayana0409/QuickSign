@@ -11,6 +11,7 @@ import {
   ChartLineUp,
   FileMagnifyingGlass,
   Files,
+  HardDrives,
   Key,
   PenNib,
   ShieldCheck,
@@ -114,6 +115,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           href: "/admin/certificates",
           label: t.admin.nav.certificates,
           icon: ShieldWarning,
+        },
+        {
+          href: "/admin/storage",
+          label: t.admin.nav.storage,
+          icon: HardDrives,
         },
       ]
     : [];

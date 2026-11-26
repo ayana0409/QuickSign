@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-26-ADMIN-STORAGE-CLEANUP`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-26-admin-storage-cleanup.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa viết code ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai & kiểm chứng đầy đủ trên Go, .NET và Next.js)*
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository`, mở rộng `crypto_engine.proto` + `CryptoEngineGrpcService` (`DeleteSignedDocumentsAsync`), xây dựng **Background Worker (`StorageCleanupBackgroundService` + Bounded `Channel` + Job Status trên Redis/In-Memory)** chạy dọn nền theo từng **Micro-Batch Transaction (20 tệp/batch)** với cơ chế **Retry DB commit 3 lần + Idempotent Reconciliation**, mở 4 API trên `AdminController` (`GET /storage/summary`, `POST /storage/cleanup/preview`, `POST /storage/cleanup` trả **`202 Accepted`** ngay lập tức, `GET /storage/cleanup/jobs/{jobId}`), và unit tests. **Không cần EF Core migration hay bảng DB mới.**
   - `src/crypto-engine/` — Mở rộng `DocumentStoragePort` (`DeleteSignedDocument`) và `S3StorageAdapter` (xóa object trên Garage S3, xem `NoSuchKey`/`404` là thành công idempotent), mở rộng gRPC `CryptoEngineService.DeleteSignedDocuments` (sinh lại `pb/crypto_engine*.pb.go`), và unit tests.
@@ -102,12 +102,12 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Protobuf & `Go` Crypto Engine):** Cập nhật `crypto_engine.proto`, sinh lại `pb/crypto_engine*.pb.go`, triển khai `S3StorageAdapter.DeleteSignedDocument`, `CryptoGrpcServer.DeleteSignedDocuments`, wiring tại `cmd/server/main.go`; chạy `go vet ./...` & `go test -v ./internal/... ./tests/unit/...`.
-- [ ] **Bước 2 (`.NET` Domain, EF Core & Infrastructure):** Bổ sung `STORAGE_CLEANUP_FAILED` & `STORAGE_CLEANUP_ALREADY_RUNNING`, `StorageSummaryStats`, `SignedDocument.ClearStoragePath()`, mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository`, và triển khai `CryptoEngineGrpcService.DeleteSignedDocumentsAsync`.
-- [ ] **Bước 3 (`.NET` Background Worker, Application, HttpApi & Tests):** Tạo `AdminStorageDtos`, `IStorageCleanupJobQueue` / `StorageCleanupJobQueue`, `StorageCleanupBackgroundService` (micro-batch 20 + transaction + retry 3 lần), cập nhật `IAdminAppService`, `AdminAppService`, `AdminController` (`202 Accepted` + job polling), và bổ sung unit tests; chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
-- [ ] **Bước 4 (`Next.js` Web Portal):** Cập nhật `admin.types.ts`, `admin.service.ts`, tạo `/admin/storage` & `AdminStorageManager` (có thanh tiến độ real-time), cập nhật `PortalShell`, `documents-list.tsx`, i18n `vi`/`en`, và `tests/admin-service.test.ts`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
-- [ ] **Bước 5 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
+- [x] **Bước 0:** Chuyển trạng thái file plan từ `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Protobuf & `Go` Crypto Engine):** Cập nhật `crypto_engine.proto`, sinh lại `pb/crypto_engine*.pb.go`, triển khai `S3StorageAdapter.DeleteSignedDocument`, `CryptoGrpcServer.DeleteSignedDocuments`, wiring tại `cmd/server/main.go`; chạy `go vet ./...` & `go test -v ./internal/... ./tests/unit/...`.
+- [x] **Bước 2 (`.NET` Domain, EF Core & Infrastructure):** Bổ sung `STORAGE_CLEANUP_FAILED` & `STORAGE_CLEANUP_ALREADY_RUNNING`, `StorageSummaryStats`, `SignedDocument.ClearStoragePath()`, mở rộng `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository`, và triển khai `CryptoEngineGrpcService.DeleteSignedDocumentsAsync`.
+- [x] **Bước 3 (`.NET` Background Worker, Application, HttpApi & Tests):** Tạo `AdminStorageDtos`, `IStorageCleanupJobQueue` / `StorageCleanupJobQueue`, `StorageCleanupBackgroundService` (micro-batch 20 + transaction + retry 3 lần), cập nhật `IAdminAppService`, `AdminAppService`, `AdminController` (`202 Accepted` + job polling), và bổ sung unit tests; chạy `dotnet build -c Release -m:1` & `dotnet test -c Release -m:1 --no-build`.
+- [x] **Bước 4 (`Next.js` Web Portal):** Cập nhật `admin.types.ts`, `admin.service.ts`, tạo `/admin/storage` & `AdminStorageManager` (có thanh tiến độ real-time), cập nhật `PortalShell`, `documents-list.tsx`, i18n `vi`/`en`, và `tests/admin-service.test.ts`; chạy `npm run typecheck`, `npm run test`, `npm run build`.
+- [x] **Bước 5 (Docs & Handover):** Cập nhật `docs/quicksign_api_specification.md`, `docs/error_codes.md`, đánh dấu `COMPLETED`, chuyển plan sang `docs/plans/archived/` và cập nhật `walkthrough.md`.
 
 ---
 

@@ -4,6 +4,7 @@
     "badge": "ADMIN",
     "statistics": "Platform Statistics",
     "certificates": "Certificate Control",
+    "storage": "Saved Copies",
     "backToDashboard": "Personal Dashboard",
     "verifyPublic": "Public Verification"
   },
@@ -103,6 +104,82 @@
       "submit": "Confirm emergency revoke",
       "submitting": "Revoking...",
       "cancel": "Cancel"
+    }
+  },
+  "storage": {
+    "eyebrow": "RECORD RETENTION",
+    "title": "Clean up old saved copies",
+    "subtitle": "Remove older downloadable copies while keeping every signing record and QR check intact.",
+    "refresh": "Refresh",
+    "refreshing": "Loading...",
+    "lastUpdated": "At {time}",
+    "kpis": {
+      "totalPdf": "Total records",
+      "storedPdf": "Copies kept",
+      "purgedPdf": "Copies removed"
+    },
+    "footprint": {
+      "title": "Retention overview",
+      "storedRateLabel": "Downloadable copies kept",
+      "purgedRateLabel": "Downloadable copies removed",
+      "assuranceHint": "Signing history and QR codes always stay available for recipients to verify anytime."
+    },
+    "filters": {
+      "title": "Choose what to clear",
+      "description": "Pick an age threshold and review a sample list before confirming.",
+      "olderThanLabel": "Signed more than (days ago)",
+      "allDaysPreset": "All (0 days)",
+      "daysSuffix": "{days} days",
+      "searchLabel": "Filter by signer, title, or code (optional)",
+      "searchPlaceholder": "e.g. contract, DOC-2026-...",
+      "previewButton": "Review matching records",
+      "previewing": "Searching...",
+      "invalidDays": "Please enter a number between 0 and 3650 (0 clears all)."
+    },
+    "preview": {
+      "title": "Planned removal list",
+      "matchedSummary": "Found {count} records signed before {cutoff}.",
+      "sampleHint": "Showing the {shown} oldest records for a quick check.",
+      "emptyTitle": "No matching records",
+      "emptyDesc": "Try a shorter timeframe or clear the search filter.",
+      "runCleanupButton": "Clear {count} copies",
+      "storagePathLabel": "Location",
+      "detailsToggle": "More info",
+      "copyCode": "Copy",
+      "copiedCode": "Copied",
+      "columns": {
+        "document": "Document",
+        "owner": "Signer",
+        "verifications": "Checks",
+        "createdAt": "Signed on"
+      }
+    },
+    "confirmModal": {
+      "title": "Confirm removing old copies",
+      "warning": "Downloadable copies for {count} records signed before {cutoff} will be removed. Signers won't be able to re-download them, while QR lookups and verification remain unaffected.",
+      "targetCountLabel": "Records",
+      "targetCutoffLabel": "Signed before",
+      "backgroundHint": "You can keep using other pages while this finishes.",
+      "submit": "Confirm cleanup",
+      "submitting": "Starting...",
+      "cancel": "Not now"
+    },
+    "job": {
+      "activeTitle": "Clearing old copies",
+      "lastTitle": "Last cleanup",
+      "statuses": {
+        "QUEUED": "Getting ready",
+        "RUNNING": "In progress",
+        "COMPLETED": "Done",
+        "COMPLETED_WITH_WARNINGS": "Done (some skipped)",
+        "FAILED": "Could not finish"
+      },
+      "progress": "Finished {processed} / {total} records",
+      "deletedCount": "Removed: {count}",
+      "failedCount": "Skipped: {count}",
+      "dbSyncPendingCount": "Pending update: {count}",
+      "attachedNotice": "Another cleanup is already underway—live progress is shown below.",
+      "selfHealHint": "Any pending items will be tidied up automatically next time."
     }
   }
 }

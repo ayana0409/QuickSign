@@ -264,6 +264,7 @@
     "viewHistory": "Check history",
     "download": "Download",
     "downloading": "Downloading...",
+    "storagePurged": "Download removed",
     "prevPage": "Previous",
     "nextPage": "Next",
     "history": {

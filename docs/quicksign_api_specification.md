@@ -746,6 +746,16 @@ Toàn bộ các endpoint trong nhóm này bắt buộc người dùng phải có
 
 ---
 
+### 7.4. Quản Trị Lưu Trữ & Dọn Tệp PDF Đã Ký Cũ Chạy Nền (Admin Storage Cleanup)
+Toàn bộ nhóm API này yêu cầu Role `Admin` (`admin`, `sso-admin`). Hệ thống chỉ xóa tệp nhị phân PDF trên Garage S3 và set `signed_documents.storage_path = NULL`; toàn bộ metadata, mã băm (`original_hash`, `signed_hash`) và `verification_logs` được giữ nguyên để `/verify` và mã QR luôn hoạt động bình thường.
+
+* **`GET /api/v1/admin/storage/summary`** (`200 OK`): Trả về tổng số PDF, số tệp đang lưu trên S3, số tệp đã dọn, kèm snapshot `activeJob` / `lastJob`.
+* **`POST /api/v1/admin/storage/cleanup/preview`** (`200 OK`): Dry-Run xem trước số lượng và tối đa 50 tệp cũ nhất thỏa mãn `{ "olderThanDays": 90, "search": null, "previewLimit": 20 }`.
+* **`POST /api/v1/admin/storage/cleanup`** (**`202 Accepted`**): Validate (`olderThanDays: 1..3650`), xếp hàng job vào background worker và trả về ngay `StorageCleanupJobStatusDto` (`status = "QUEUED"`). Trả `409 STORAGE_CLEANUP_ALREADY_RUNNING` kèm `details.activeJobId` nếu đang có job khác chạy nền.
+* **`GET /api/v1/admin/storage/cleanup/jobs/{jobId}`** (`200 OK`): Tra cứu tiến độ real-time (`QUEUED`, `RUNNING`, `COMPLETED`, `COMPLETED_WITH_WARNINGS`, `FAILED`) cùng bộ đếm `processedCount`, `deletedCount`, `failedCount`, `dbSyncPendingCount`.
+
+---
+
 ### 3.5. Đặt Chứng Thư Mặc Định (Set Default Certificate)
 * **URL:** `/api/v1/certificates/{id}/set-default`
 * **Method:** `PUT`
@@ -1018,3 +1028,5 @@ Toàn bộ các mã lỗi `SCREAMING_SNAKE_CASE` được định nghĩa thống
 | `VAULT_COMMUNICATION_ERROR` | `500` | `.NET` / `Go` | Lỗi giao tiếp với HashiCorp Vault |
 | `REDIS_CACHE_ERROR` | `500` | `.NET` / `Go` | Lỗi kết nối bộ đệm Redis |
 | `DATABASE_ERROR` | `500` | `.NET` | Lỗi truy vấn cơ sở dữ liệu PostgreSQL |
+| `STORAGE_CLEANUP_FAILED` | `503` | `.NET` / `Go` | Lỗi kết nối S3 hoặc pipeline dọn tệp lưu trữ thất bại |
+| `STORAGE_CLEANUP_ALREADY_RUNNING` | `409` | `.NET` | Đã có một tiến trình dọn tệp lưu trữ khác đang chạy nền |

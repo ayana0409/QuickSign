@@ -180,7 +180,7 @@ export function DocumentsList() {
                     </td>
                     <td className={uiStyles.table.td}>
                       <div className="flex flex-wrap items-center gap-2">
-                        {canDownload(doc) && (
+                        {canDownload(doc) ? (
                           <button
                             type="button"
                             disabled={downloadingId === doc.id}
@@ -194,6 +194,10 @@ export function DocumentsList() {
                                 : t.dashboard.documents.download}
                             </span>
                           </button>
+                        ) : (
+                          <span className={uiStyles.badge.zinc}>
+                            {t.dashboard.documents.storagePurged}
+                          </span>
                         )}
                         <Link
                           href={`/documents/${encodeURIComponent(doc.id)}/verifications`}
@@ -237,7 +241,7 @@ export function DocumentsList() {
                   </div>
 
                   <div className="flex flex-col sm:flex-row gap-2">
-                    {canDownload(doc) && (
+                    {canDownload(doc) ? (
                       <button
                         type="button"
                         disabled={downloadingId === doc.id}
@@ -251,6 +255,10 @@ export function DocumentsList() {
                             : t.dashboard.documents.download}
                         </span>
                       </button>
+                    ) : (
+                      <span className={`${uiStyles.badge.zinc} justify-center py-2`}>
+                        {t.dashboard.documents.storagePurged}
+                      </span>
                     )}
                     <Link
                       href={`/documents/${encodeURIComponent(doc.id)}/verifications`}

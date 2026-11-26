@@ -39,6 +39,8 @@
   "VAULT_COMMUNICATION_ERROR": "Error communicating with key management vault.",
   "REDIS_CACHE_ERROR": "Cache service connection error.",
   "DATABASE_ERROR": "Database operation failed.",
+  "STORAGE_CLEANUP_FAILED": "Unable to clear old copies right now. Please try again shortly.",
+  "STORAGE_CLEANUP_ALREADY_RUNNING": "Another cleanup is already in progress. Please wait until it finishes.",
   "NETWORK_ERROR": "Unable to reach the server. Please check your network connection.",
   "UNKNOWN_ERROR": "An unexpected error occurred. Please try again."
 }

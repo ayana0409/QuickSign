@@ -56,3 +56,5 @@ This document is the **Single Source of Truth (SSOT)** for all application and d
 | `VAULT_COMMUNICATION_ERROR` | `502` | `Go` | Communication failure with HashiCorp Vault | Lỗi kết nối tới hệ thống lưu trữ khóa bảo mật. | Error communicating with key management vault. |
 | `REDIS_CACHE_ERROR` | `502` | `.NET` / `Go` | Redis cache connection or serialization error | Lỗi kết nối bộ đệm dữ liệu. | Cache service connection error. |
 | `DATABASE_ERROR` | `500` | `.NET` / `Go` | PostgreSQL execution or constraint failure | Lỗi truy vấn cơ sở dữ liệu. | Database operation failed. |
+| `STORAGE_CLEANUP_FAILED` | `503` | `.NET` / `Go` | S3 storage adapter unavailable or cleanup pipeline failed | Hiện chưa thể dọn bản lưu cũ. Vui lòng thử lại sau ít phút. | Unable to clear old copies right now. Please try again shortly. |
+| `STORAGE_CLEANUP_ALREADY_RUNNING` | `409` | `.NET` | Another storage cleanup background job is already queued or running | Đang có một đợt dọn khác diễn ra. Vui lòng chờ xong rồi thử lại. | Another cleanup is already in progress. Please wait until it finishes. |

@@ -4,6 +4,10 @@ import type { DashboardOverviewStatsDto } from "@/features/statistics/types/stat
 import type {
   AdminCertificateListResponseDto,
   AdminCertificateQuery,
+  AdminStorageSummaryDto,
+  StorageCleanupJobStatusDto,
+  StorageCleanupPreviewResponseDto,
+  StorageCleanupRequestDto,
 } from "@/features/admin/types/admin.types";
 import { buildAdminCertificateQueryString } from "@/features/admin/utils/admin-certificate-query";
 
@@ -35,6 +39,41 @@ export const adminService = {
     return dotnetHttpClient.put<void>(
       `/admin/certificates/${encodeURIComponent(id)}/revoke`,
       input
+    );
+  },
+
+  getStorageSummary(signal?: AbortSignal): Promise<AdminStorageSummaryDto> {
+    return dotnetHttpClient.get<AdminStorageSummaryDto>(
+      "/admin/storage/summary",
+      { signal }
+    );
+  },
+
+  previewStorageCleanup(
+    input: StorageCleanupRequestDto
+  ): Promise<StorageCleanupPreviewResponseDto> {
+    return dotnetHttpClient.post<StorageCleanupPreviewResponseDto>(
+      "/admin/storage/cleanup/preview",
+      input
+    );
+  },
+
+  enqueueStorageCleanup(
+    input: StorageCleanupRequestDto
+  ): Promise<StorageCleanupJobStatusDto> {
+    return dotnetHttpClient.post<StorageCleanupJobStatusDto>(
+      "/admin/storage/cleanup",
+      input
+    );
+  },
+
+  getStorageCleanupJob(
+    jobId: string,
+    signal?: AbortSignal
+  ): Promise<StorageCleanupJobStatusDto> {
+    return dotnetHttpClient.get<StorageCleanupJobStatusDto>(
+      `/admin/storage/cleanup/jobs/${encodeURIComponent(jobId)}`,
+      { signal }
     );
   },
 };

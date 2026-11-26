@@ -4,6 +4,7 @@
     "badge": "QUẢN TRỊ",
     "statistics": "Thống kê toàn sàn",
     "certificates": "Quản lý chữ ký",
+    "storage": "Bản lưu tài liệu",
     "backToDashboard": "Bảng điều khiển cá nhân",
     "verifyPublic": "Kiểm tra công khai"
   },
@@ -103,6 +104,82 @@
       "submit": "Xác nhận thu hồi ngay",
       "submitting": "Đang thu hồi...",
       "cancel": "Hủy bỏ"
+    }
+  },
+  "storage": {
+    "eyebrow": "LƯU TRỮ HỒ SƠ",
+    "title": "Dọn bản lưu tài liệu cũ",
+    "subtitle": "Gỡ bớt các bản sao đã lưu lâu ngày mà không ảnh hưởng tới việc tra cứu hay kiểm tra mã QR.",
+    "refresh": "Cập nhật",
+    "refreshing": "Đang tải...",
+    "lastUpdated": "Lúc {time}",
+    "kpis": {
+      "totalPdf": "Tổng hồ sơ",
+      "storedPdf": "Còn giữ bản sao",
+      "purgedPdf": "Đã gỡ bản sao"
+    },
+    "footprint": {
+      "title": "Tình trạng lưu giữ",
+      "storedRateLabel": "Đang giữ bản tải về",
+      "purgedRateLabel": "Đã gỡ bản tải về",
+      "assuranceHint": "Lịch sử ký và mã QR luôn được giữ lại để người nhận kiểm tra bất cứ lúc nào."
+    },
+    "filters": {
+      "title": "Lọc hồ sơ cần dọn",
+      "description": "Chọn mốc thời gian rồi xem qua danh sách mẫu trước khi thực hiện.",
+      "olderThanLabel": "Ký trước đây hơn (ngày)",
+      "allDaysPreset": "Tất cả (0 ngày)",
+      "daysSuffix": "{days} ngày",
+      "searchLabel": "Tìm theo người ký, tên hoặc mã hồ sơ (tùy chọn)",
+      "searchPlaceholder": "Ví dụ: hợp đồng, DOC-2026-...",
+      "previewButton": "Xem danh sách phù hợp",
+      "previewing": "Đang tìm...",
+      "invalidDays": "Vui lòng nhập số ngày từ 0 đến 3650 (0 là xóa tất cả)."
+    },
+    "preview": {
+      "title": "Danh sách dự kiến",
+      "matchedSummary": "Có {count} hồ sơ ký trước ngày {cutoff}.",
+      "sampleHint": "Dưới đây là {shown} hồ sơ cũ nhất để bạn kiểm tra qua.",
+      "emptyTitle": "Chưa có hồ sơ nào phù hợp",
+      "emptyDesc": "Thử chọn mốc thời gian gần hơn hoặc bỏ bớt từ khóa tìm kiếm.",
+      "runCleanupButton": "Dọn {count} bản lưu này",
+      "storagePathLabel": "Vị trí lưu",
+      "detailsToggle": "Xem thêm",
+      "copyCode": "Sao chép",
+      "copiedCode": "Đã chép",
+      "columns": {
+        "document": "Tài liệu",
+        "owner": "Người ký",
+        "verifications": "Lượt kiểm tra",
+        "createdAt": "Ngày ký"
+      }
+    },
+    "confirmModal": {
+      "title": "Xác nhận gỡ bản lưu cũ",
+      "warning": "Bản tải về của {count} hồ sơ ký trước ngày {cutoff} sẽ bị gỡ bỏ. Người ký không thể tải lại các bản này, nhưng mã QR và kết quả xác minh vẫn hoạt động như bình thường.",
+      "targetCountLabel": "Số hồ sơ",
+      "targetCutoffLabel": "Ký trước ngày",
+      "backgroundHint": "Bạn có thể tiếp tục dùng các mục khác trong lúc hệ thống xử lý.",
+      "submit": "Xác nhận dọn",
+      "submitting": "Đang gửi...",
+      "cancel": "Để sau"
+    },
+    "job": {
+      "activeTitle": "Đang dọn bản lưu cũ",
+      "lastTitle": "Lần dọn gần nhất",
+      "statuses": {
+        "QUEUED": "Đang chuẩn bị",
+        "RUNNING": "Đang xử lý",
+        "COMPLETED": "Hoàn tất",
+        "COMPLETED_WITH_WARNINGS": "Hoàn tất (có mục bỏ qua)",
+        "FAILED": "Chưa hoàn tất"
+      },
+      "progress": "Đã xong {processed} / {total} hồ sơ",
+      "deletedCount": "Đã gỡ: {count}",
+      "failedCount": "Tạm bỏ qua: {count}",
+      "dbSyncPendingCount": "Chờ cập nhật lại: {count}",
+      "attachedNotice": "Đang có một đợt dọn khác diễn ra, tiến độ được hiển thị ngay bên dưới.",
+      "selfHealHint": "Các mục chờ cập nhật sẽ tự động xử lý gọn ở lần dọn sau."
     }
   }
 }

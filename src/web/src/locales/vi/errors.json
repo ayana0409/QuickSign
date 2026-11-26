@@ -39,6 +39,8 @@
   "VAULT_COMMUNICATION_ERROR": "Lỗi kết nối tới hệ thống lưu trữ khóa bảo mật.",
   "REDIS_CACHE_ERROR": "Lỗi kết nối bộ đệm dữ liệu.",
   "DATABASE_ERROR": "Lỗi truy vấn cơ sở dữ liệu.",
+  "STORAGE_CLEANUP_FAILED": "Hiện chưa thể dọn bản lưu cũ. Vui lòng thử lại sau ít phút.",
+  "STORAGE_CLEANUP_ALREADY_RUNNING": "Đang có một đợt dọn khác diễn ra. Vui lòng chờ xong rồi thử lại.",
   "NETWORK_ERROR": "Không thể kết nối tới máy chủ. Vui lòng kiểm tra đường truyền mạng.",
   "UNKNOWN_ERROR": "Đã xảy ra lỗi không mong muốn. Vui lòng thử lại."
 }
