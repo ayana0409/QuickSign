@@ -20,9 +20,10 @@ type Config struct {
 	VaultPathPrefix string
 	DatabaseURL     string
 	RedisAddr       string
-	RedisPassword   string
-	SSOAuthority    string
-	WebPortalURL    string
+	RedisPassword         string
+	SSOAuthority          string
+	SSOInsecureSkipVerify bool
+	WebPortalURL          string
 	S3Endpoint      string
 	S3Region        string
 	S3Bucket        string
@@ -59,9 +60,10 @@ func LoadConfig() (*Config, error) {
 		VaultPathPrefix: getEnv("VAULT_PATH_PREFIX", "quicksign/users"),
 		DatabaseURL:     getEnv("DATABASE_URL", ""),
 		RedisAddr:       getEnv("REDIS_ADDR", "127.0.0.1:6379"),
-		RedisPassword:   getEnv("REDIS_PASSWORD", ""),
-		SSOAuthority:    getEnv("SSO_AUTHORITY", ""),
-		WebPortalURL:    getEnv("WEB_PORTAL_URL", "http://localhost:3000"),
+		RedisPassword:         getEnv("REDIS_PASSWORD", ""),
+		SSOAuthority:          getEnv("SSO_AUTHORITY", ""),
+		SSOInsecureSkipVerify: getEnvBool("SSO_INSECURE_SKIP_VERIFY", false),
+		WebPortalURL:          getEnv("WEB_PORTAL_URL", "http://localhost:3000"),
 		S3Endpoint:      getEnv("S3_ENDPOINT", ""),
 		S3Region:        getEnv("S3_REGION", "garage"),
 		S3Bucket:        getEnv("S3_BUCKET", "app-assets"),

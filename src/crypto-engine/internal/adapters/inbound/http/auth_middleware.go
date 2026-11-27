@@ -5,14 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
+	"quicksign/crypto-engine/internal/core/domain"
 	"quicksign/crypto-engine/internal/core/ports"
 )
 
@@ -24,23 +26,28 @@ const (
 	ScopesContextKey   contextKey = "scopes"
 )
 
-// AuthMiddleware provides JWT Bearer and X-API-Key authentication.
+// AuthMiddleware provides cryptographically verified JWT Bearer (JWKS) and X-API-Key authentication.
 type AuthMiddleware struct {
 	repoPort      ports.DocumentRepositoryPort
 	authCachePort ports.AuthCachePort
-	ssoAuthority  string
+	jwtVerifier   ports.JwtVerifierPort
 }
 
 // NewAuthMiddleware constructs a new AuthMiddleware.
-func NewAuthMiddleware(repoPort ports.DocumentRepositoryPort, authCachePort ports.AuthCachePort, ssoAuthority string) *AuthMiddleware {
+// If jwtVerifier is nil, Bearer JWT requests fail closed with 401 UNAUTHORIZED while X-API-Key remains active.
+func NewAuthMiddleware(
+	repoPort ports.DocumentRepositoryPort,
+	authCachePort ports.AuthCachePort,
+	jwtVerifier ports.JwtVerifierPort,
+) *AuthMiddleware {
 	return &AuthMiddleware{
 		repoPort:      repoPort,
 		authCachePort: authCachePort,
-		ssoAuthority:  ssoAuthority,
+		jwtVerifier:   jwtVerifier,
 	}
 }
 
-// RequireAuth validates either Authorization: Bearer <JWT> or X-API-Key: <key>, checking for the given scope.
+// RequireAuth validates either Authorization: Bearer <JWT> (verified via JWKS) or X-API-Key: <key>, checking for the given scope.
 func (m *AuthMiddleware) RequireAuth(requiredScope string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		apiKeyHeader := strings.TrimSpace(r.Header.Get("X-API-Key"))
@@ -84,34 +91,33 @@ func (m *AuthMiddleware) RequireAuth(requiredScope string, next http.HandlerFunc
 			return
 		}
 
-		// 2. Try Bearer JWT Authentication
+		// 2. Try Bearer JWT Authentication (strict cryptographic verification via JWKS — fail-closed)
 		if authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
 			tokenStr := strings.TrimSpace(authHeader[7:])
-			claims := jwt.MapClaims{}
-
-			// Parse without signature verification if authority is local/dev, or extract claims safely
-			parser := jwt.NewParser()
-			token, _, err := parser.ParseUnverified(tokenStr, claims)
-			if err != nil || token == nil {
-				WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or malformed Bearer JWT token.", nil)
+			if tokenStr == "" || m.jwtVerifier == nil {
+				WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "JWT verification is not available or token is empty.", nil)
 				return
 			}
 
-			// Validate expiration
-			if exp, ok := claims["exp"].(float64); ok {
-				if time.Now().UTC().Unix() > int64(exp) {
+			claims, err := m.jwtVerifier.VerifyAccessToken(r.Context(), tokenStr)
+			if err != nil {
+				switch {
+				case errors.Is(err, domain.ErrTokenExpired):
 					WriteError(w, http.StatusUnauthorized, "SESSION_EXPIRED", "JWT token has expired.", nil)
-					return
+				case errors.Is(err, domain.ErrJwksUnavailable):
+					WriteError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Identity verification service is temporarily unavailable.", nil)
+				default:
+					WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or unverified Bearer JWT token.", nil)
 				}
+				return
 			}
 
-			userId := extractUserId(claims)
-			if userId == "" {
+			if strings.TrimSpace(claims.Subject) == "" {
 				WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "User identity claim ('sub') not found in token.", nil)
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), UserIDContextKey, userId)
+			ctx := context.WithValue(r.Context(), UserIDContextKey, claims.Subject)
 			next(w, r.WithContext(ctx))
 			return
 		}
@@ -121,7 +127,7 @@ func (m *AuthMiddleware) RequireAuth(requiredScope string, next http.HandlerFunc
 	}
 }
 
-// OptionalAuth parses authentication headers if present, but allows the request to proceed if absent.
+// OptionalAuth validates authentication headers if present, allowing the request to proceed anonymously if absent or invalid.
 func (m *AuthMiddleware) OptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		apiKeyHeader := strings.TrimSpace(r.Header.Get("X-API-Key"))
@@ -142,14 +148,11 @@ func (m *AuthMiddleware) OptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 			}
 		}
 
-		if authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+		if authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") && m.jwtVerifier != nil {
 			tokenStr := strings.TrimSpace(authHeader[7:])
-			claims := jwt.MapClaims{}
-			parser := jwt.NewParser()
-			if _, _, err := parser.ParseUnverified(tokenStr, claims); err == nil {
-				userId := extractUserId(claims)
-				if userId != "" {
-					ctx := context.WithValue(r.Context(), UserIDContextKey, userId)
+			if tokenStr != "" {
+				if claims, err := m.jwtVerifier.VerifyAccessToken(r.Context(), tokenStr); err == nil && strings.TrimSpace(claims.Subject) != "" {
+					ctx := context.WithValue(r.Context(), UserIDContextKey, claims.Subject)
 					next(w, r.WithContext(ctx))
 					return
 				}
@@ -158,16 +161,6 @@ func (m *AuthMiddleware) OptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 
 		next(w, r)
 	}
-}
-
-func extractUserId(claims jwt.MapClaims) string {
-	if sub, ok := claims["sub"].(string); ok && sub != "" {
-		return sub
-	}
-	if nameId, ok := claims["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"].(string); ok && nameId != "" {
-		return nameId
-	}
-	return ""
 }
 
 // ErrorResponse represents standardized backend error payloads (ADR 0001 §1).
@@ -180,8 +173,15 @@ type ErrorResponse struct {
 	Message    string         `json:"message,omitempty"`
 }
 
-// WriteError writes a standardized JSON error response.
+// WriteError writes a standardized JSON error response and logs server/client error details for observability.
 func WriteError(w http.ResponseWriter, status int, code, message string, details map[string]any) {
+	traceID := uuid.New().String()
+	if status >= http.StatusInternalServerError {
+		log.Printf("[ERROR] HTTP %d %s (traceId=%s): %s", status, code, traceID, message)
+	} else if status >= http.StatusBadRequest {
+		log.Printf("[WARN] HTTP %d %s (traceId=%s): %s", status, code, traceID, message)
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
@@ -189,7 +189,7 @@ func WriteError(w http.ResponseWriter, status int, code, message string, details
 		ErrorCode:  code,
 		HttpStatus: status,
 		Timestamp:  time.Now().UTC().Format(time.RFC3339),
-		TraceID:    uuid.New().String(),
+		TraceID:    traceID,
 		Message:    message,
 		Details:    details,
 	}

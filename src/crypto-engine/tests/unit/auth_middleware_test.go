@@ -1,6 +1,7 @@
 package unit_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -12,6 +13,18 @@ import (
 	httpInbound "quicksign/crypto-engine/internal/adapters/inbound/http"
 	"quicksign/crypto-engine/internal/core/domain"
 )
+
+type mockJwtVerifier struct {
+	claims *domain.JwtUserClaims
+	err    error
+}
+
+func (m *mockJwtVerifier) VerifyAccessToken(_ context.Context, _ string) (*domain.JwtUserClaims, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.claims, nil
+}
 
 func TestAuthMiddleware_ApiKey_ValidScope_Success(t *testing.T) {
 	mockRepo := NewMockDocumentRepository()
@@ -28,7 +41,7 @@ func TestAuthMiddleware_ApiKey_ValidScope_Success(t *testing.T) {
 		IsActive: true,
 	}
 
-	mw := httpInbound.NewAuthMiddleware(mockRepo, mockCache, "")
+	mw := httpInbound.NewAuthMiddleware(mockRepo, mockCache, nil)
 
 	var reachedHandler bool
 	testHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +76,7 @@ func TestAuthMiddleware_ApiKey_InsufficientScope_ReturnsForbidden(t *testing.T) 
 		IsActive: true,
 	}
 
-	mw := httpInbound.NewAuthMiddleware(mockRepo, mockCache, "")
+	mw := httpInbound.NewAuthMiddleware(mockRepo, mockCache, nil)
 
 	testHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("handler should not have been called")
@@ -82,7 +95,7 @@ func TestAuthMiddleware_ApiKey_InsufficientScope_ReturnsForbidden(t *testing.T) 
 func TestAuthMiddleware_NoAuthHeaders_ReturnsUnauthorized(t *testing.T) {
 	mockRepo := NewMockDocumentRepository()
 	mockCache := NewMockAuthCacheAdapter()
-	mw := httpInbound.NewAuthMiddleware(mockRepo, mockCache, "")
+	mw := httpInbound.NewAuthMiddleware(mockRepo, mockCache, nil)
 
 	testHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("handler should not have been called")
@@ -95,4 +108,107 @@ func TestAuthMiddleware_NoAuthHeaders_ReturnsUnauthorized(t *testing.T) {
 
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Contains(t, rec.Body.String(), "UNAUTHORIZED")
+}
+
+func TestAuthMiddleware_BearerJwt_ValidSignature_Success(t *testing.T) {
+	mw := httpInbound.NewAuthMiddleware(NewMockDocumentRepository(), NewMockAuthCacheAdapter(), &mockJwtVerifier{
+		claims: &domain.JwtUserClaims{Subject: "verified-user-123"},
+	})
+
+	var gotUserID string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUserID, _ = r.Context().Value(httpInbound.UserIDContextKey).(string)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sign/pdf", nil)
+	req.Header.Set("Authorization", "Bearer valid.signed.jwt")
+	rec := httptest.NewRecorder()
+
+	mw.RequireAuth("sign", handler)(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "verified-user-123", gotUserID)
+}
+
+func TestAuthMiddleware_BearerJwt_Expired_ReturnsSessionExpired(t *testing.T) {
+	mw := httpInbound.NewAuthMiddleware(NewMockDocumentRepository(), NewMockAuthCacheAdapter(), &mockJwtVerifier{
+		err: domain.ErrTokenExpired,
+	})
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("handler should not have been called")
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sign/pdf", nil)
+	req.Header.Set("Authorization", "Bearer expired.jwt")
+	rec := httptest.NewRecorder()
+
+	mw.RequireAuth("sign", handler)(rec, req)
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Contains(t, rec.Body.String(), "SESSION_EXPIRED")
+}
+
+func TestAuthMiddleware_BearerJwt_InvalidOrNilVerifier_FailsClosed(t *testing.T) {
+	// 1. Invalid / tampered JWT -> 401 UNAUTHORIZED
+	mwInvalid := httpInbound.NewAuthMiddleware(NewMockDocumentRepository(), NewMockAuthCacheAdapter(), &mockJwtVerifier{
+		err: domain.ErrTokenInvalid,
+	})
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/sign/pdf", nil)
+	req1.Header.Set("Authorization", "Bearer forged.jwt")
+	rec1 := httptest.NewRecorder()
+	mwInvalid.RequireAuth("sign", func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("forged token must not reach handler")
+	})(rec1, req1)
+	assert.Equal(t, http.StatusUnauthorized, rec1.Code)
+	assert.Contains(t, rec1.Body.String(), "UNAUTHORIZED")
+
+	// 2. Nil verifier (SSO_AUTHORITY missing) -> fail-closed 401 UNAUTHORIZED
+	mwNil := httpInbound.NewAuthMiddleware(NewMockDocumentRepository(), NewMockAuthCacheAdapter(), nil)
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/sign/pdf", nil)
+	req2.Header.Set("Authorization", "Bearer any.jwt")
+	rec2 := httptest.NewRecorder()
+	mwNil.RequireAuth("sign", func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("bearer token must fail closed when verifier is nil")
+	})(rec2, req2)
+	assert.Equal(t, http.StatusUnauthorized, rec2.Code)
+	assert.Contains(t, rec2.Body.String(), "UNAUTHORIZED")
+
+	// 3. JWKS unreachable -> 503 SERVICE_UNAVAILABLE
+	mwDown := httpInbound.NewAuthMiddleware(NewMockDocumentRepository(), NewMockAuthCacheAdapter(), &mockJwtVerifier{
+		err: domain.ErrJwksUnavailable,
+	})
+	req3 := httptest.NewRequest(http.MethodPost, "/api/v1/sign/pdf", nil)
+	req3.Header.Set("Authorization", "Bearer valid.jwt")
+	rec3 := httptest.NewRecorder()
+	mwDown.RequireAuth("sign", func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("must fail closed when JWKS is unavailable")
+	})(rec3, req3)
+	assert.Equal(t, http.StatusServiceUnavailable, rec3.Code)
+	assert.Contains(t, rec3.Body.String(), "SERVICE_UNAVAILABLE")
+}
+
+func TestAuthMiddleware_OptionalAuth_IgnoresForgedAndExpiredJwt(t *testing.T) {
+	mw := httpInbound.NewAuthMiddleware(NewMockDocumentRepository(), NewMockAuthCacheAdapter(), &mockJwtVerifier{
+		err: domain.ErrTokenInvalid,
+	})
+
+	var reached bool
+	var gotUserID any
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		gotUserID = r.Context().Value(httpInbound.UserIDContextKey)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/verify/file", nil)
+	req.Header.Set("Authorization", "Bearer forged.jwt.payload")
+	rec := httptest.NewRecorder()
+
+	mw.OptionalAuth(handler)(rec, req)
+
+	assert.True(t, reached)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Nil(t, gotUserID, "forged JWT in OptionalAuth must never populate UserIDContextKey")
 }

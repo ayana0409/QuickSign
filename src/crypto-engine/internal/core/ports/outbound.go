@@ -90,3 +90,9 @@ type DocumentStoragePort interface {
 	// DeleteSignedDocument removes a signed document object from S3 storage. Missing objects are treated as idempotent success.
 	DeleteSignedDocument(ctx context.Context, storagePath string) error
 }
+
+// JwtVerifierPort defines the outbound port for cryptographically verifying SSO JWT access tokens via JWKS.
+type JwtVerifierPort interface {
+	// VerifyAccessToken validates the JWT signature, issuer, expiration, and subject using cached SSO public keys.
+	VerifyAccessToken(ctx context.Context, tokenStr string) (*domain.JwtUserClaims, error)
+}

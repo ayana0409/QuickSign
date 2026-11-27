@@ -135,9 +135,10 @@ func clampFloat(v, minVal, maxVal float64) float64 {
 	return v
 }
 
-// addCoordinateVerifyLinkAnnotation attaches a clickable URI Link Annotation on the target page prior to PAdES signing
-// so the annotation and its URI string are cryptographically protected inside /ByteRange.
-func addCoordinateVerifyLinkAnnotation(pdfBytes []byte, pageNum int, x, y, w, h float64, verifyURL string) ([]byte, error) {
+// addCoordinateVerifyLinkAnnotation attaches a clickable URI Link Annotation with a unique per-document ID
+// on the target page prior to PAdES signing so it never collides with existing annotations (e.g. "pdfcpu")
+// and its URI string is cryptographically protected inside /ByteRange.
+func addCoordinateVerifyLinkAnnotation(pdfBytes []byte, pageNum int, x, y, w, h float64, verifyURL, docCode string) ([]byte, error) {
 	if strings.TrimSpace(verifyURL) == "" {
 		return pdfBytes, nil
 	}
@@ -147,11 +148,12 @@ func addCoordinateVerifyLinkAnnotation(pdfBytes []byte, pageNum int, x, y, w, h 
 		return nil, err
 	}
 	rect := types.NewRectangle(x, y, x+w, y+h)
+	annotID := fmt.Sprintf("quicksign-verify-%s-p%d", strings.TrimSpace(docCode), pageNum)
 	link := model.NewLinkAnnotation(
 		*rect,
 		0,
 		"Verify QuickSign Digital Signature",
-		fmt.Sprintf("quicksign-verify-p%d", pageNum),
+		annotID,
 		"",
 		model.AnnPrint,
 		nil,
@@ -258,11 +260,9 @@ func applyCoordinateStamping(
 	textWm.MTop = vPad
 	textWm.MBot = vPad
 
-	// Attach clickable URI directly on the text card so pdfcpu covers the entire card bounding box.
-	if includeVerifyLink && strings.TrimSpace(verifyURL) != "" {
-		textWm.URL = verifyURL
-	}
-
+	// Do NOT set textWm.URL here because pdfcpu hardcodes the link annotation ID to "pdfcpu",
+	// which fails with "duplicate annotation with id:pdfcpu" on PDFs that already contain one.
+	// Instead, we attach a uniquely-identified Link Annotation right after stamping.
 	selectedPages := []string{strconv.Itoa(pageNum)}
 	var textBuf bytes.Buffer
 	if err := api.AddWatermarks(
@@ -308,6 +308,14 @@ func applyCoordinateStamping(
 			return nil, fmt.Errorf("failed to stamp coordinate QR code: %w", err)
 		}
 		resultBytes = qrBuf.Bytes()
+	}
+
+	// 3. Attach full-card clickable URI Link Annotation with a unique per-document ID.
+	if includeVerifyLink && strings.TrimSpace(verifyURL) != "" {
+		resultBytes, err = addCoordinateVerifyLinkAnnotation(resultBytes, pageNum, x, y, w, h, verifyURL, docCode)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return resultBytes, nil
@@ -433,7 +441,24 @@ func applyMarginStamping(
 		wm,
 		conf,
 	); err != nil {
-		return nil, fmt.Errorf("failed to stamp margin signature banner: %w", err)
+		// Fallback when input PDF already contains a "pdfcpu" link annotation on the same page:
+		// stamp the visible margin text without wm.URL so signing succeeds cleanly.
+		if wm.URL != "" && strings.Contains(err.Error(), "duplicate annotation") {
+			wm.URL = ""
+			stampedBuf.Reset()
+			if retryErr := api.AddWatermarks(
+				context.Background(),
+				bytes.NewReader(pdfBytes),
+				&stampedBuf,
+				selectedPages,
+				wm,
+				conf,
+			); retryErr != nil {
+				return nil, fmt.Errorf("failed to stamp margin signature banner: %w", retryErr)
+			}
+		} else {
+			return nil, fmt.Errorf("failed to stamp margin signature banner: %w", err)
+		}
 	}
 
 	resultBytes := stampedBuf.Bytes()

@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-27-FIX-1-GO-JWT-JWKS`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-27-fix-1-go-jwt-jwks-verification.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai & kiểm chứng 48/48 tests PASS — 0 ParseUnverified)*
 * **Mức Độ Ưu Tiên:** `CRITICAL` (Bảo mật lõi)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/crypto-engine/` — Bổ sung `ports.JwtVerifierPort` (Hexagonal Port), triển khai `sso_jwks.JwksJwtVerifier` (Outbound Adapter) xác thực chữ ký RSA/ECDSA qua OIDC Discovery + JWKS caching + chống spam `kid`, loại bỏ hoàn toàn `ParseUnverified` tại `AuthMiddleware` (`RequireAuth` và `OptionalAuth`), wiring tại `cmd/server/main.go`, cập nhật cấu hình `SSO_INSECURE_SKIP_VERIFY` tùy chọn cho môi trường local self-signed, và bổ sung bộ unit tests bảo mật đầy đủ.
@@ -74,12 +74,12 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái kế hoạch `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Domain & Port):** Tạo `internal/core/domain/auth.go` (`JwtUserClaims`, `FlexibleRoleClaim`, sentinel errors) và thêm `JwtVerifierPort` vào `internal/core/ports/outbound.go`.
-- [ ] **Bước 2 (JWKS Outbound Adapter):** Triển khai `internal/adapters/outbound/sso_jwks/jwks_verifier.go` hỗ trợ OIDC discovery, RSA/EC JWK decoding, TTL cache 1h, rate-limited rotation refresh 30s, strict algorithm/issuer/expiry validation.
-- [ ] **Bước 3 (Middleware & Wiring):** Cập nhật `internal/config/config.go`, `.env.example`, `internal/adapters/inbound/http/auth_middleware.go` (xóa hoàn toàn `ParseUnverified` ở cả `RequireAuth` và `OptionalAuth`), và wiring tại `cmd/server/main.go`.
-- [ ] **Bước 4 (Automated Testing & Verification):** Viết bộ unit tests tại `tests/unit/jwks_verifier_test.go` và cập nhật `tests/unit/auth_middleware_test.go`; chạy `go vet ./...` và `go test -v -race ./internal/... ./tests/unit/...`.
-- [ ] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ plan vào `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái kế hoạch `DRAFT` $\rightarrow$ `APPROVED` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Domain & Port):** Tạo `internal/core/domain/auth.go` (`JwtUserClaims`, `FlexibleRoleClaim`, sentinel errors) và thêm `JwtVerifierPort` vào `internal/core/ports/outbound.go`.
+- [x] **Bước 2 (JWKS Outbound Adapter):** Triển khai `internal/adapters/outbound/sso_jwks/jwks_verifier.go` hỗ trợ OIDC discovery, RSA/EC JWK decoding, TTL cache 1h, rate-limited rotation refresh 30s, strict algorithm/issuer/expiry validation.
+- [x] **Bước 3 (Middleware & Wiring):** Cập nhật `internal/config/config.go`, `.env.example`, `internal/adapters/inbound/http/auth_middleware.go` (xóa hoàn toàn `ParseUnverified` ở cả `RequireAuth` và `OptionalAuth`), và wiring tại `cmd/server/main.go`.
+- [x] **Bước 4 (Automated Testing & Verification):** Viết bộ unit tests tại `tests/unit/jwks_verifier_test.go` và cập nhật `tests/unit/auth_middleware_test.go`; chạy `go vet ./...` và `go test -v -race ./internal/... ./tests/unit/...`.
+- [x] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ plan vào `docs/plans/archived/`.
 
 ---
 

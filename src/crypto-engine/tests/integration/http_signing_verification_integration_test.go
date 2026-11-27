@@ -180,6 +180,17 @@ func createTestCertificatePair(t *testing.T, userId, certId string) (string, str
 	return string(certPEM), string(keyPEM)
 }
 
+type stubIntegrationJwtVerifier struct {
+	subject string
+}
+
+func (s *stubIntegrationJwtVerifier) VerifyAccessToken(_ context.Context, tokenStr string) (*domain.JwtUserClaims, error) {
+	if strings.TrimSpace(tokenStr) == "" {
+		return nil, domain.ErrTokenInvalid
+	}
+	return &domain.JwtUserClaims{Subject: s.subject}, nil
+}
+
 func setupTestHttpServer(t *testing.T) (http.Handler, *inMemoryIntegrationRepo, *inMemoryVaultStore, string, string) {
 	const userId = "test-integration-user"
 	const certId = "cert-integration-001"
@@ -212,7 +223,7 @@ func setupTestHttpServer(t *testing.T) (http.Handler, *inMemoryIntegrationRepo, 
 	verifySvc, err := services.NewVerificationService(repo, nil, padesAdapter, jwsAdapter)
 	require.NoError(t, err)
 
-	authMw := httpInbound.NewAuthMiddleware(repo, nil, "")
+	authMw := httpInbound.NewAuthMiddleware(repo, nil, &stubIntegrationJwtVerifier{subject: userId})
 	signHandler := httpInbound.NewSignHandler(signingSvc)
 	verifyHandler := httpInbound.NewVerifyHandler(verifySvc)
 
@@ -400,7 +411,7 @@ func TestHttpServer_SignPdfAndVerify_EndToEnd(t *testing.T) {
 }
 
 func TestHttpServer_SwaggerUI_EnabledInDevMode(t *testing.T) {
-	authMw := httpInbound.NewAuthMiddleware(newInMemoryIntegrationRepo(), nil, "")
+	authMw := httpInbound.NewAuthMiddleware(newInMemoryIntegrationRepo(), nil, nil)
 	router := httpInbound.NewRouter(httpInbound.RouterConfig{
 		AuthMiddleware: authMw,
 		DevMode:        true,
@@ -430,7 +441,7 @@ func TestHttpServer_SwaggerUI_EnabledInDevMode(t *testing.T) {
 }
 
 func TestHttpServer_SwaggerUI_DisabledInProductionMode(t *testing.T) {
-	authMw := httpInbound.NewAuthMiddleware(newInMemoryIntegrationRepo(), nil, "")
+	authMw := httpInbound.NewAuthMiddleware(newInMemoryIntegrationRepo(), nil, nil)
 	router := httpInbound.NewRouter(httpInbound.RouterConfig{
 		AuthMiddleware: authMw,
 		DevMode:        false,

@@ -193,3 +193,36 @@ func TestPadesPdfAdapter_CoordinateMode_ClampingNearPageBoundary(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, sigData.IsSignatureValid)
 }
+
+func TestPadesPdfAdapter_CoordinateMode_ReSigningPdfWithExistingAnnotation(t *testing.T) {
+	privKey, certDER := createTestSigningIdentity(t, "ReSign Test User")
+	adapter := pdf_pades.NewPadesPdfAdapter()
+	cfg := domain.DefaultSigningAppearance()
+
+	// First signing attaches a clickable verify link annotation
+	firstSigned, _, err := adapter.SignPdfPades(
+		fixtures.SamplePDF,
+		privKey,
+		certDER,
+		"DOC-2026-FIRST01",
+		"https://quicksign.local/verify/DOC-2026-FIRST01",
+		"First Sign",
+		"VN",
+		cfg,
+	)
+	require.NoError(t, err)
+
+	// Re-signing the already-annotated PDF must succeed without "duplicate annotation with id:pdfcpu"
+	secondSigned, _, err := adapter.SignPdfPades(
+		firstSigned,
+		privKey,
+		certDER,
+		"DOC-2026-SECOND2",
+		"https://quicksign.local/verify/DOC-2026-SECOND2",
+		"Second Sign",
+		"VN",
+		cfg,
+	)
+	require.NoError(t, err)
+	assert.True(t, bytes.Contains(secondSigned, []byte("https://quicksign.local/verify/DOC-2026-SECOND2")))
+}

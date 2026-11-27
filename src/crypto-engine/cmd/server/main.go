@@ -22,8 +22,10 @@ import (
 	"quicksign/crypto-engine/internal/adapters/outbound/postgres"
 	"quicksign/crypto-engine/internal/adapters/outbound/redis"
 	"quicksign/crypto-engine/internal/adapters/outbound/s3_storage"
+	"quicksign/crypto-engine/internal/adapters/outbound/sso_jwks"
 	vaultAdapter "quicksign/crypto-engine/internal/adapters/outbound/vault"
 	"quicksign/crypto-engine/internal/config"
+	"quicksign/crypto-engine/internal/core/ports"
 	"quicksign/crypto-engine/internal/core/services"
 	"quicksign/crypto-engine/pb"
 )
@@ -175,7 +177,31 @@ func main() {
 			log.Fatalf("[FATAL] Failed to initialize VerificationService: %v", err)
 		}
 
-		authMiddleware := httpAdapter.NewAuthMiddleware(pgRepo, redisCache, cfg.SSOAuthority)
+		var jwtVerifier ports.JwtVerifierPort
+		if cfg.SSOAuthority != "" {
+			verifier, jwksErr := sso_jwks.NewJwksJwtVerifier(sso_jwks.JwksVerifierConfig{
+				Authority:          cfg.SSOAuthority,
+				InsecureSkipVerify: cfg.SSOInsecureSkipVerify,
+			})
+			if jwksErr != nil {
+				log.Printf("[WARN] Failed to initialize SSO JWKS JWT verifier: %v. Bearer JWT authentication will fail closed.", jwksErr)
+			} else {
+				jwtVerifier = verifier
+				go func() {
+					warmCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					if warmErr := verifier.WarmUp(warmCtx); warmErr != nil {
+						log.Printf("[WARN] Initial JWKS warm-up from '%s' failed (will retry on first JWT request): %v", cfg.SSOAuthority, warmErr)
+					} else {
+						log.Printf("[INFO] SSO JWKS signing keys pre-loaded successfully from '%s'.", cfg.SSOAuthority)
+					}
+				}()
+			}
+		} else {
+			log.Println("[WARN] SSO_AUTHORITY is not configured. Bearer JWT authentication will fail closed; only X-API-Key will be accepted.")
+		}
+
+		authMiddleware := httpAdapter.NewAuthMiddleware(pgRepo, redisCache, jwtVerifier)
 		signHandler := httpAdapter.NewSignHandler(signingService)
 		verifyHandler := httpAdapter.NewVerifyHandler(verifyService)
 		documentHandler := httpAdapter.NewDocumentHandler(pgRepo, s3Adapter)
