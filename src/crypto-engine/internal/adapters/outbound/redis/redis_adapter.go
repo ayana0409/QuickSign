@@ -11,6 +11,14 @@ import (
 	"quicksign/crypto-engine/internal/core/domain"
 )
 
+// apiKeyCachePrefix must match .NET ApiKeyCacheConsts.KeyPrefix so revocations purge Go's cache immediately.
+const apiKeyCachePrefix = "qs_key:"
+
+// BuildApiKeyCacheKey returns the canonical Redis key for an API Key SHA-256 hash.
+func BuildApiKeyCacheKey(secretHash string) string {
+	return apiKeyCachePrefix + secretHash
+}
+
 // RedisAuthCacheAdapter implements ports.AuthCachePort using Redis.
 type RedisAuthCacheAdapter struct {
 	client *goredis.Client
@@ -41,7 +49,7 @@ func (r *RedisAuthCacheAdapter) GetApiKey(ctx context.Context, secretHash string
 		return nil, nil
 	}
 
-	key := "quicksign:apikey:" + secretHash
+	key := BuildApiKeyCacheKey(secretHash)
 	val, err := r.client.Get(ctx, key).Result()
 	if err != nil {
 		if err == goredis.Nil {
@@ -63,7 +71,7 @@ func (r *RedisAuthCacheAdapter) SetApiKey(ctx context.Context, secretHash string
 		return nil
 	}
 
-	key := "quicksign:apikey:" + secretHash
+	key := BuildApiKeyCacheKey(secretHash)
 	bytes, err := json.Marshal(item)
 	if err != nil {
 		return err

@@ -120,12 +120,12 @@ type VerificationLogEntity struct {
 	VerifiedAt         time.Time
 }
 
-// ApiKeyCacheItem represents cached API Key authorization details.
+// ApiKeyCacheItem represents cached API Key authorization details synchronized via Redis.
 type ApiKeyCacheItem struct {
-	ID       string
-	UserID   string
-	Scopes   string // e.g. "sign,verify"
-	IsActive bool
+	ID       string `json:"id"`
+	UserID   string `json:"userId"`
+	Scopes   string `json:"scopes"` // e.g. "sign,verify"
+	IsActive bool   `json:"isActive"`
 }
 
 // HasScope checks whether the API key possesses the required permission scope.

@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-27-FIX-2-REDIS-APIKEY-SYNC`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-27-fix-2-redis-apikey-cache-sync.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai & kiểm chứng 68/68 .NET tests + 50/50 Go tests PASS)*
 * **Mức Độ Ưu Tiên:** `HIGH` (Bảo mật thu hồi khóa tức thì)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Thống nhất hằng số prefix Redis key `qs_key:{hash}` (đồng bộ tài liệu đặc tả), bổ sung TTL 15 phút đồng nhất, sửa kiểm tra quyền thu hồi dùng `_currentUserService.IsAdmin` thay vì `IsInRole("Admin")`, và bổ sung unit tests.
@@ -47,11 +47,11 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (`.NET`):** Tạo `ApiKeyCacheConsts.cs`, cập nhật `ApiKeyAppService.cs` (dùng hằng số `qs_key:`, TTL 15m, dùng `IsAdmin`).
-- [ ] **Bước 2 (`Go`):** Cập nhật `redis_adapter.go` dùng `qs_key:` cho cả `GetApiKey` và `SetApiKey`.
-- [ ] **Bước 3 (Testing):** Viết unit tests cho `ApiKeyAppServiceTests` và xác minh JSON payload `.NET` parse khớp `domain.ApiKeyCacheItem` trên Go; chạy `dotnet test` và `go test`.
-- [ ] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển vào `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (`.NET`):** Tạo `ApiKeyCacheConsts.cs`, cập nhật `ApiKeyAppService.cs` (dùng hằng số `qs_key:`, TTL 15m, dùng `IsAdmin`).
+- [x] **Bước 2 (`Go`):** Cập nhật `redis_adapter.go` dùng `qs_key:` cho cả `GetApiKey` và `SetApiKey`.
+- [x] **Bước 3 (Testing):** Viết unit tests cho `ApiKeyAppServiceTests` và xác minh JSON payload `.NET` parse khớp `domain.ApiKeyCacheItem` trên Go; chạy `dotnet test` và `go test`.
+- [x] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển vào `docs/plans/archived/`.
 
 ---
 

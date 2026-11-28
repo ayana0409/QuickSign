@@ -8,6 +8,7 @@ using QuickSign.Domain.ApiKeys;
 using QuickSign.Domain.Exceptions;
 using QuickSign.Domain.Repositories;
 using QuickSign.Domain.Shared;
+using QuickSign.Domain.Shared.ApiKeys;
 
 namespace QuickSign.Application.Services;
 
@@ -79,7 +80,7 @@ public sealed class ApiKeyAppService : IApiKeyAppService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         // Synchronize active API Key metadata to Redis for O(1) verification in Go and .NET
-        var cacheKey = $"qs_key:{hash}";
+        var cacheKey = ApiKeyCacheConsts.BuildKey(hash);
         var cachePayload = JsonSerializer.Serialize(new
         {
             id = apiKey.Id,
@@ -88,7 +89,11 @@ public sealed class ApiKeyAppService : IApiKeyAppService
             isActive = apiKey.IsActive
         });
 
-        await _cacheService.SetStringAsync(cacheKey, cachePayload, cancellationToken: cancellationToken);
+        await _cacheService.SetStringAsync(
+            cacheKey,
+            cachePayload,
+            ApiKeyCacheConsts.DefaultTtl,
+            cancellationToken);
 
         _logger.LogInformation("API Key {ApiKeyId} created for User {UserId}.", apiKey.Id, userId);
 
@@ -113,7 +118,7 @@ public sealed class ApiKeyAppService : IApiKeyAppService
                 "API Key not found.",
                 404);
 
-        if (apiKey.UserId != userId && !_currentUserService.IsInRole("Admin"))
+        if (apiKey.UserId != userId && !_currentUserService.IsAdmin)
         {
             throw new BusinessException(
                 QuickSignDomainErrorCodes.ForbiddenAccess,
@@ -125,8 +130,8 @@ public sealed class ApiKeyAppService : IApiKeyAppService
         _apiKeyRepository.Update(apiKey);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Remove from Redis cache
-        await _cacheService.RemoveAsync($"qs_key:{apiKey.KeyHash.Value}", cancellationToken);
+        // Remove from Redis cache immediately so Go Crypto Engine stops trusting the revoked key
+        await _cacheService.RemoveAsync(ApiKeyCacheConsts.BuildKey(apiKey.KeyHash.Value), cancellationToken);
 
         _logger.LogInformation("API Key {ApiKeyId} revoked for User {UserId}.", apiKeyId, userId);
     }

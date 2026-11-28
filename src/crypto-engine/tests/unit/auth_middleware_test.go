@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"quicksign/crypto-engine/internal/adapters/outbound/redis"
 	httpInbound "quicksign/crypto-engine/internal/adapters/inbound/http"
 	"quicksign/crypto-engine/internal/core/domain"
 )
@@ -211,4 +214,21 @@ func TestAuthMiddleware_OptionalAuth_IgnoresForgedAndExpiredJwt(t *testing.T) {
 	assert.True(t, reached)
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Nil(t, gotUserID, "forged JWT in OptionalAuth must never populate UserIDContextKey")
+}
+
+func TestApiKeyCacheItem_DeserializesDotNetCamelCasePayload(t *testing.T) {
+	// Matches exact JSON shape written to qs_key:{hash} by .NET ApiKeyAppService
+	rawDotNetJson := `{"id":"8f14e45f-ceea-467a-9b12-000000000001","userId":"usr_dotnet_01","scopes":"sign,verify","isActive":true}`
+
+	var item domain.ApiKeyCacheItem
+	err := json.Unmarshal([]byte(rawDotNetJson), &item)
+	require.NoError(t, err)
+
+	assert.Equal(t, "8f14e45f-ceea-467a-9b12-000000000001", item.ID)
+	assert.Equal(t, "usr_dotnet_01", item.UserID)
+	assert.Equal(t, "sign,verify", item.Scopes)
+	assert.True(t, item.IsActive)
+	assert.True(t, item.HasScope("sign"))
+	assert.True(t, item.HasScope("verify"))
+	assert.Equal(t, "qs_key:abc123hash", redis.BuildApiKeyCacheKey("abc123hash"))
 }
