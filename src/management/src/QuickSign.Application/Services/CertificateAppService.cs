@@ -63,6 +63,9 @@ public sealed class CertificateAppService : ICertificateAppService
         // Validate signing appearance invariants before generating Vault cryptographic keys
         var appearance = MapAppearanceOrDefault(request.SigningAppearance);
 
+        // Fail-fast quota pre-check so we never allocate Vault private keys when the user already has 5 active certs
+        await _certificateManager.EnsureActiveLimitAsync(userId, cancellationToken);
+
         var certId = Guid.NewGuid();
         var validityDays = request.ValidityDays > 0 ? request.ValidityDays : 365;
         var validFrom = DateTimeOffset.UtcNow;

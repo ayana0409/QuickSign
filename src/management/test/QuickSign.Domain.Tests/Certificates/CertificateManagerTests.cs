@@ -104,4 +104,35 @@ public class CertificateManagerTests
         cert.IsDefault.Should().BeTrue();
         _certRepoMock.Verify(r => r.CountActiveByUserIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task EnsureActiveLimitAsync_WhenActiveCountReachesMax_ShouldThrowMaxActiveCertsReached()
+    {
+        // Arrange
+        _certRepoMock.Setup(r => r.CountActiveByUserIdAsync(UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CertificateConsts.MaxActiveCertificatesPerUser);
+
+        var manager = new CertificateManager(_certRepoMock.Object);
+
+        // Act
+        var act = () => manager.EnsureActiveLimitAsync(UserId);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.MaxActiveCertsReached);
+        ex.Which.HttpStatus.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task EnsureActiveLimitAsync_WhenActiveCountBelowMax_ShouldCompleteSuccessfully()
+    {
+        // Arrange
+        _certRepoMock.Setup(r => r.CountActiveByUserIdAsync(UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CertificateConsts.MaxActiveCertificatesPerUser - 1);
+
+        var manager = new CertificateManager(_certRepoMock.Object);
+
+        // Act & Assert
+        await manager.Invoking(m => m.EnsureActiveLimitAsync(UserId)).Should().NotThrowAsync();
+    }
 }

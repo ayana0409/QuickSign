@@ -17,6 +17,23 @@ public sealed class CertificateManager : ICertificateManager
         _certificateRepository = certificateRepository;
     }
 
+    public async Task EnsureActiveLimitAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var activeCount = await _certificateRepository.CountActiveByUserIdAsync(userId, cancellationToken);
+        if (activeCount >= CertificateConsts.MaxActiveCertificatesPerUser)
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.MaxActiveCertsReached,
+                $"Maximum active certificates limit ({CertificateConsts.MaxActiveCertificatesPerUser}) reached for user.",
+                400,
+                new Dictionary<string, object>
+                {
+                    ["limit"] = CertificateConsts.MaxActiveCertificatesPerUser,
+                    ["activeCount"] = activeCount
+                });
+        }
+    }
+
     public async Task<Certificate> CreateAsync(
         Guid id,
         string userId,
@@ -37,19 +54,7 @@ public sealed class CertificateManager : ICertificateManager
         if (!bypassActiveLimit)
         {
             // Enforce maximum active certificates policy (limit = 5)
-            var activeCount = await _certificateRepository.CountActiveByUserIdAsync(userId, cancellationToken);
-            if (activeCount >= CertificateConsts.MaxActiveCertificatesPerUser)
-            {
-                throw new BusinessException(
-                    QuickSignDomainErrorCodes.MaxActiveCertsReached,
-                    $"Maximum active certificates limit ({CertificateConsts.MaxActiveCertificatesPerUser}) reached for user.",
-                    400,
-                    new Dictionary<string, object>
-                    {
-                        ["limit"] = CertificateConsts.MaxActiveCertificatesPerUser,
-                        ["activeCount"] = activeCount
-                    });
-            }
+            await EnsureActiveLimitAsync(userId, cancellationToken);
         }
 
         return new Certificate(

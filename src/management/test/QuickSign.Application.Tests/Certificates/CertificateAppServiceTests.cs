@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.Infrastructure;
+using QuickSign.Application.Mappings;
 using QuickSign.Application.Services;
 using QuickSign.Domain.Certificates;
 using QuickSign.Domain.Exceptions;
@@ -731,5 +732,155 @@ public class CertificateAppServiceTests
         ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.UnauthorizedCertificateAccess);
         ex.Which.HttpStatus.Should().Be(403);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task IssueCertificateAsync_WhenQuotaReachedInPreCheck_ShouldThrowWithoutCallingVaultGrpc()
+    {
+        // Arrange
+        var request = new IssueCertificateRequestDto
+        {
+            SubjectName = "CN=Quota Exceeded User",
+            Algorithm = KeyAlgorithmType.Rsa2048,
+            ValidityDays = 365
+        };
+
+        _certificateManagerMock
+            .Setup(m => m.EnsureActiveLimitAsync(CurrentUserId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new BusinessException(
+                QuickSignDomainErrorCodes.MaxActiveCertsReached,
+                "Maximum limit of 5 active certificates per user has been reached.",
+                400));
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.IssueCertificateAsync(request);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.MaxActiveCertsReached);
+        ex.Which.HttpStatus.Should().Be(400);
+
+        _cryptoEngineGrpcServiceMock.Verify(
+            c => c.GenerateCertificateKeyPairAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        _cryptoEngineGrpcServiceMock.Verify(
+            c => c.DeleteCertificateKeyPairAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task IssueCertificateAsync_WhenConcurrentRaceExceedsQuotaAfterGrpc_ShouldPurgeVaultKey()
+    {
+        // Arrange
+        var request = new IssueCertificateRequestDto
+        {
+            SubjectName = "CN=Concurrent Race User",
+            Algorithm = KeyAlgorithmType.EcdsaP256,
+            ValidityDays = 365
+        };
+
+        const string vaultPath = "secret/data/users/usr_01HXYZ987654321/keys/cert-race";
+        _cryptoEngineGrpcServiceMock
+            .Setup(c => c.GenerateCertificateKeyPairAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                request.SubjectName,
+                request.Algorithm.ToString(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GeneratedKeyMaterialDto
+            {
+                VaultKeyPath = vaultPath,
+                PublicKeyPem = "-----BEGIN PUBLIC KEY-----\nRACE\n-----END PUBLIC KEY-----",
+                SerialNumber = "RACE001"
+            });
+
+        _certificateManagerMock
+            .Setup(m => m.EnsureActiveLimitAsync(CurrentUserId, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        _certificateManagerMock
+            .Setup(m => m.CreateAsync(
+                It.IsAny<Guid>(),
+                CurrentUserId,
+                request.SubjectName,
+                "RACE001",
+                request.Algorithm,
+                It.IsAny<string>(),
+                vaultPath,
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(),
+                It.IsAny<string?>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>(),
+                It.IsAny<SigningAppearance?>()))
+            .ThrowsAsync(new BusinessException(
+                QuickSignDomainErrorCodes.MaxActiveCertsReached,
+                "Maximum limit of 5 active certificates per user has been reached.",
+                400));
+
+        var service = CreateService();
+
+        // Act
+        var act = () => service.IssueCertificateAsync(request);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<BusinessException>();
+        ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.MaxActiveCertsReached);
+
+        _cryptoEngineGrpcServiceMock.Verify(
+            c => c.DeleteCertificateKeyPairAsync(vaultPath, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public void AutoMapper_WhenActiveCertificatePastExpiresAt_ShouldMapEffectiveStatusAsExpired()
+    {
+        // Arrange
+        var mapperConfig = new MapperConfiguration(cfg => cfg.AddProfile<QuickSignApplicationAutoMapperProfile>());
+        var mapper = mapperConfig.CreateMapper();
+
+        var expiredCert = new Certificate(
+            Guid.NewGuid(),
+            CurrentUserId,
+            "CN=Expired Cert",
+            "SN-EXP-01",
+            KeyAlgorithmType.Rsa2048,
+            "PEM",
+            "vault/exp-1",
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            neverExpires: false);
+
+        var nonExpiringCert = new Certificate(
+            Guid.NewGuid(),
+            CurrentUserId,
+            "CN=Non Expiring Cert",
+            "SN-NONEXP-01",
+            KeyAlgorithmType.Rsa2048,
+            "PEM",
+            "vault/nonexp-1",
+            CertificateConsts.NeverExpiresUtc,
+            neverExpires: true);
+
+        // Act
+        var expiredDto = mapper.Map<CertificateResponseDto>(expiredCert);
+        var activeDto = mapper.Map<CertificateResponseDto>(nonExpiringCert);
+
+        // Assert
+        expiredDto.Status.Should().Be(CertificateStatusType.Expired);
+        activeDto.Status.Should().Be(CertificateStatusType.Active);
     }
 }

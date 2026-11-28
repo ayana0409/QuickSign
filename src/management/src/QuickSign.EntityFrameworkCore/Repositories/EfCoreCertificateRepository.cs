@@ -67,14 +67,23 @@ public sealed class EfCoreCertificateRepository : ICertificateRepository
 
     public Task<int> CountActiveByUserIdAsync(string userId, CancellationToken cancellationToken = default)
     {
+        var now = DateTimeOffset.UtcNow;
         return _dbContext.Certificates
-            .CountAsync(x => x.UserId == userId && x.Status == CertificateStatusType.Active, cancellationToken);
+            .CountAsync(
+                x => x.UserId == userId &&
+                     x.Status == CertificateStatusType.Active &&
+                     (x.NeverExpires || x.ExpiresAt > now),
+                cancellationToken);
     }
 
     public Task<int> CountAllActiveAsync(CancellationToken cancellationToken = default)
     {
+        var now = DateTimeOffset.UtcNow;
         return _dbContext.Certificates
-            .CountAsync(x => x.Status == CertificateStatusType.Active, cancellationToken);
+            .CountAsync(
+                x => x.Status == CertificateStatusType.Active &&
+                     (x.NeverExpires || x.ExpiresAt > now),
+                cancellationToken);
     }
 
     public async Task<IReadOnlyList<Certificate>> GetPagedListAsync(
@@ -109,7 +118,17 @@ public sealed class EfCoreCertificateRepository : ICertificateRepository
     {
         if (status.HasValue)
         {
-            query = query.Where(x => x.Status == status.Value);
+            var now = DateTimeOffset.UtcNow;
+            query = status.Value switch
+            {
+                CertificateStatusType.Active => query.Where(x =>
+                    x.Status == CertificateStatusType.Active &&
+                    (x.NeverExpires || x.ExpiresAt > now)),
+                CertificateStatusType.Expired => query.Where(x =>
+                    x.Status == CertificateStatusType.Expired ||
+                    (x.Status == CertificateStatusType.Active && !x.NeverExpires && x.ExpiresAt <= now)),
+                _ => query.Where(x => x.Status == status.Value)
+            };
         }
 
         if (!string.IsNullOrWhiteSpace(search))

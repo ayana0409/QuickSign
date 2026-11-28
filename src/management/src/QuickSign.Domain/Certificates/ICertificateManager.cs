@@ -7,6 +7,11 @@ namespace QuickSign.Domain.Certificates;
 /// </summary>
 public interface ICertificateManager
 {
+    /// <summary>
+    /// Verifies that the user has not reached the maximum active certificate quota before allocating Vault keys.
+    /// </summary>
+    Task EnsureActiveLimitAsync(string userId, CancellationToken cancellationToken = default);
+
     Task<Certificate> CreateAsync(
         Guid id,
         string userId,

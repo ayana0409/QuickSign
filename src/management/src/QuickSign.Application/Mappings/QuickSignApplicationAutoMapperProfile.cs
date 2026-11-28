@@ -5,6 +5,7 @@ using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Domain.ApiKeys;
 using QuickSign.Domain.Certificates;
 using QuickSign.Domain.Documents;
+using QuickSign.Domain.Shared.Certificates;
 
 namespace QuickSign.Application.Mappings;
 
@@ -22,6 +23,12 @@ public sealed class QuickSignApplicationAutoMapperProfile : Profile
         CreateMap<SigningAppearance, SigningAppearanceDto>();
 
         CreateMap<Certificate, CertificateResponseDto>()
+            .ForMember(
+                d => d.Status,
+                opt => opt.MapFrom(s =>
+                    s.Status == CertificateStatusType.Active && !s.NeverExpires && s.ExpiresAt <= DateTimeOffset.UtcNow
+                        ? CertificateStatusType.Expired
+                        : s.Status))
             .ForMember(d => d.RevokedAt, opt => opt.MapFrom(s => s.Revocation != null ? s.Revocation.RevokedAt : (DateTimeOffset?)null))
             .ForMember(d => d.InvalidatedFrom, opt => opt.MapFrom(s => s.Revocation != null ? s.Revocation.InvalidatedFrom : (DateTimeOffset?)null))
             .ForMember(d => d.RevokedReason, opt => opt.MapFrom(s => s.Revocation != null ? s.Revocation.Reason : null));

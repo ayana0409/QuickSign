@@ -5,8 +5,8 @@
 
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-27-FIX-3-CERT-QUOTA-AND-VAULT-PRECHECK`
-* **File Kế Hoạch:** `docs/plans/active/2026-11-27-fix-3-certificate-quota-and-vault-precheck.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
+* **File Kế Hoạch:** `docs/plans/archived/2026-11-27-fix-3-certificate-quota-and-vault-precheck.md`
+* **Trạng Thái (Status):** `COMPLETED` *(Đã hoàn thành, kiểm thử 73/73 PASS và lưu trữ)*
 * **Mức Độ Ưu Tiên:** `MEDIUM` (Logic nghiệp vụ, tối ưu Vault & tính chính xác quota/trạng thái)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Bổ sung `EnsureActiveLimitAsync` trên `ICertificateManager`/`CertificateManager`, gọi pre-check trong `CertificateAppService.IssueCertificateAsync` trước khi gọi gRPC tạo khóa trên Vault (vẫn giữ khối `try/catch` compensating rollback khi có race condition), cập nhật `EfCoreCertificateRepository` (`CountActiveByUserIdAsync`, `CountAllActiveAsync`, và bộ lọc trạng thái `ApplyAdminFilter`) lọc điều kiện `(x.NeverExpires || x.ExpiresAt > DateTimeOffset.UtcNow)`, đồng bộ trạng thái hiệu lực `Expired` trong `QuickSignApplicationAutoMapperProfile`, và bổ sung unit tests.
@@ -50,12 +50,12 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Domain):** Thêm `EnsureActiveLimitAsync` vào `ICertificateManager` và `CertificateManager`.
-- [ ] **Bước 2 (Application & Mapping):** Gọi pre-check trong `CertificateAppService.IssueCertificateAsync` trước gRPC; map trạng thái hiệu lực `Expired` tại `QuickSignApplicationAutoMapperProfile`.
-- [ ] **Bước 3 (EF Core Repository):** Bổ sung lọc `NeverExpires || ExpiresAt > now` trong `CountActiveByUserIdAsync`, `CountAllActiveAsync` và `ApplyAdminFilter` tại `EfCoreCertificateRepository`.
-- [ ] **Bước 4 (Testing):** Bổ sung unit tests ở `Domain.Tests` & `Application.Tests`; chạy `dotnet build -c Release -m:1 --no-restore` & `dotnet test -c Release -m:1 --no-build`.
-- [ ] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ plan vào `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Domain):** Thêm `EnsureActiveLimitAsync` vào `ICertificateManager` và `CertificateManager`.
+- [x] **Bước 2 (Application & Mapping):** Gọi pre-check trong `CertificateAppService.IssueCertificateAsync` trước gRPC; map trạng thái hiệu lực `Expired` tại `QuickSignApplicationAutoMapperProfile`.
+- [x] **Bước 3 (EF Core Repository):** Bổ sung lọc `NeverExpires || ExpiresAt > now` trong `CountActiveByUserIdAsync`, `CountAllActiveAsync` và `ApplyAdminFilter` tại `EfCoreCertificateRepository`.
+- [x] **Bước 4 (Testing):** Bổ sung unit tests ở `Domain.Tests` & `Application.Tests`; chạy `dotnet build -c Release -m:1 --no-restore` & `dotnet test -c Release -m:1 --no-build` (**73/73 PASS**).
+- [x] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ plan vào `docs/plans/archived/`.
 
 ---
 
