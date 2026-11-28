@@ -26,13 +26,17 @@ type MockDocumentRepository struct {
 	SignedDocuments  map[string]*domain.SignedDocumentEntity
 	VerificationLogs []*domain.VerificationLogEntity
 	ApiKeys          map[string]*domain.ApiKeyCacheItem
+	ApiKeyLastUsed   map[string]time.Time
+	ApiKeyUsageCalls map[string]int
 }
 
 func NewMockDocumentRepository() *MockDocumentRepository {
 	return &MockDocumentRepository{
-		Certificates:    make(map[string]*domain.CertificateEntity),
-		SignedDocuments: make(map[string]*domain.SignedDocumentEntity),
-		ApiKeys:         make(map[string]*domain.ApiKeyCacheItem),
+		Certificates:     make(map[string]*domain.CertificateEntity),
+		SignedDocuments:  make(map[string]*domain.SignedDocumentEntity),
+		ApiKeys:          make(map[string]*domain.ApiKeyCacheItem),
+		ApiKeyLastUsed:   make(map[string]time.Time),
+		ApiKeyUsageCalls: make(map[string]int),
 	}
 }
 
@@ -129,10 +133,22 @@ func (m *MockDocumentRepository) IncrementVerifyCount(ctx context.Context, docId
 }
 
 func (m *MockDocumentRepository) GetApiKeyBySecretHash(ctx context.Context, secretHash string) (*domain.ApiKeyCacheItem, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	if item, ok := m.ApiKeys[secretHash]; ok {
 		return item, nil
 	}
 	return nil, nil
+}
+
+func (m *MockDocumentRepository) UpdateApiKeyLastUsedAt(ctx context.Context, apiKeyId string, usedAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ApiKeyUsageCalls[apiKeyId]++
+	if prev, ok := m.ApiKeyLastUsed[apiKeyId]; !ok || usedAt.After(prev) {
+		m.ApiKeyLastUsed[apiKeyId] = usedAt
+	}
+	return nil
 }
 
 // MockPdfCryptoPort implements ports.PdfCryptoPort.

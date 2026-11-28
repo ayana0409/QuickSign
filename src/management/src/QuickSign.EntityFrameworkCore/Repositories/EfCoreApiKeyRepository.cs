@@ -40,8 +40,9 @@ public sealed class EfCoreApiKeyRepository : IApiKeyRepository
 
     public Task<int> CountAllActiveAsync(CancellationToken cancellationToken = default)
     {
+        var now = DateTimeOffset.UtcNow;
         return _dbContext.ApiKeys
-            .CountAsync(x => x.IsActive, cancellationToken);
+            .CountAsync(x => x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now), cancellationToken);
     }
 
     public async Task InsertAsync(ApiKey apiKey, CancellationToken cancellationToken = default)

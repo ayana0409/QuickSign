@@ -360,7 +360,7 @@ func (r *PgxDocumentRepository) IncrementVerifyCount(ctx context.Context, docId 
 // GetApiKeyBySecretHash queries an API key record by its SHA-256 hash.
 func (r *PgxDocumentRepository) GetApiKeyBySecretHash(ctx context.Context, secretHash string) (*domain.ApiKeyCacheItem, error) {
 	query := `
-		SELECT id, user_id, scopes, is_active
+		SELECT id, user_id, scopes, is_active, expires_at
 		FROM api_keys
 		WHERE key_hash = $1
 	`
@@ -371,6 +371,7 @@ func (r *PgxDocumentRepository) GetApiKeyBySecretHash(ctx context.Context, secre
 		&item.UserID,
 		&item.Scopes,
 		&item.IsActive,
+		&item.ExpiresAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -380,4 +381,17 @@ func (r *PgxDocumentRepository) GetApiKeyBySecretHash(ctx context.Context, secre
 	}
 
 	return &item, nil
+}
+
+// UpdateApiKeyLastUsedAt atomically updates last_used_at using GREATEST so out-of-order async workers never regress timestamps.
+func (r *PgxDocumentRepository) UpdateApiKeyLastUsedAt(ctx context.Context, apiKeyId string, usedAt time.Time) error {
+	query := `
+		UPDATE api_keys
+		SET last_used_at = GREATEST(COALESCE(last_used_at, $2), $2)
+		WHERE id = $1
+	`
+	if _, err := r.pool.Exec(ctx, query, apiKeyId, usedAt); err != nil {
+		return fmt.Errorf("failed to update api key last_used_at: %w", err)
+	}
+	return nil
 }

@@ -86,7 +86,8 @@ public sealed class ApiKeyAppService : IApiKeyAppService
             id = apiKey.Id,
             userId = apiKey.UserId,
             scopes = apiKey.Scopes,
-            isActive = apiKey.IsActive
+            isActive = apiKey.IsActive,
+            expiresAt = apiKey.ExpiresAt
         });
 
         await _cacheService.SetStringAsync(

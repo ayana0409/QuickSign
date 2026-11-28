@@ -7,6 +7,7 @@ using QuickSign.Application.Contracts.DTOs.ApiKeys;
 using QuickSign.Application.Contracts.Infrastructure;
 using QuickSign.Application.Contracts.Services;
 using QuickSign.Application.Services;
+using QuickSign.Application.Validators;
 using QuickSign.Domain.ApiKeys;
 using QuickSign.Domain.Exceptions;
 using QuickSign.Domain.Repositories;
@@ -71,10 +72,12 @@ public class ApiKeyAppServiceTests
         var service = CreateService();
 
         // Act
+        var expectedExpiry = DateTimeOffset.UtcNow.AddDays(30);
         var result = await service.CreateApiKeyAsync(new CreateApiKeyRequestDto
         {
             Name = "ERP Integration",
-            Scopes = "sign,verify"
+            Scopes = "sign,verify",
+            ExpiresAt = expectedExpiry
         });
 
         // Assert
@@ -88,6 +91,7 @@ public class ApiKeyAppServiceTests
         doc.RootElement.GetProperty("userId").GetString().Should().Be(userId);
         doc.RootElement.GetProperty("scopes").GetString().Should().Be("sign,verify");
         doc.RootElement.GetProperty("isActive").GetBoolean().Should().BeTrue();
+        doc.RootElement.GetProperty("expiresAt").GetDateTimeOffset().Should().BeCloseTo(expectedExpiry, TimeSpan.FromMilliseconds(1));
     }
 
     [Fact]
@@ -142,5 +146,35 @@ public class ApiKeyAppServiceTests
 
         apiKey.IsActive.Should().BeTrue();
         _cacheServiceMock.Verify(c => c.RemoveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void CreateApiKeyRequestValidator_ShouldRejectPastExpiresAtAndAcceptFutureOrNull()
+    {
+        var validator = new CreateApiKeyRequestValidator();
+
+        var pastResult = validator.Validate(new CreateApiKeyRequestDto
+        {
+            Name = "Past Key",
+            Scopes = "sign",
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+        });
+        pastResult.IsValid.Should().BeFalse();
+
+        var futureResult = validator.Validate(new CreateApiKeyRequestDto
+        {
+            Name = "Future Key",
+            Scopes = "sign",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(7)
+        });
+        futureResult.IsValid.Should().BeTrue();
+
+        var noExpiryResult = validator.Validate(new CreateApiKeyRequestDto
+        {
+            Name = "Perpetual Key",
+            Scopes = "sign,verify",
+            ExpiresAt = null
+        });
+        noExpiryResult.IsValid.Should().BeTrue();
     }
 }

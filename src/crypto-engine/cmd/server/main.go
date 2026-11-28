@@ -162,6 +162,7 @@ func main() {
 	// 7. Setup HTTP REST Server (Port :50052)
 	var httpServer *http.Server
 	var signingService *services.SigningService
+	var authMiddleware *httpAdapter.AuthMiddleware
 	if pgRepo != nil {
 		var err error
 		signingService, err = services.NewSigningService(vaultStore, pgRepo, padesAdapter, jwsAdapter, cfg.WebPortalURL)
@@ -201,7 +202,7 @@ func main() {
 			log.Println("[WARN] SSO_AUTHORITY is not configured. Bearer JWT authentication will fail closed; only X-API-Key will be accepted.")
 		}
 
-		authMiddleware := httpAdapter.NewAuthMiddleware(pgRepo, redisCache, jwtVerifier)
+		authMiddleware = httpAdapter.NewAuthMiddleware(pgRepo, redisCache, jwtVerifier)
 		signHandler := httpAdapter.NewSignHandler(signingService)
 		verifyHandler := httpAdapter.NewVerifyHandler(verifyService)
 		documentHandler := httpAdapter.NewDocumentHandler(pgRepo, s3Adapter)
@@ -263,6 +264,10 @@ func main() {
 
 	if signingService != nil {
 		signingService.Close()
+	}
+
+	if authMiddleware != nil {
+		authMiddleware.Close()
 	}
 
 	if pgRepo != nil {

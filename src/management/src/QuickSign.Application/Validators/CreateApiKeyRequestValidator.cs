@@ -17,5 +17,9 @@ public sealed class CreateApiKeyRequestValidator : AbstractValidator<CreateApiKe
             .NotEmpty().WithMessage("Scopes cannot be empty.")
             .MaximumLength(ApiKeyConsts.MaxScopesLength)
             .WithMessage($"Scopes cannot exceed {ApiKeyConsts.MaxScopesLength} characters.");
+
+        RuleFor(x => x.ExpiresAt)
+            .Must(exp => !exp.HasValue || exp.Value > DateTimeOffset.UtcNow)
+            .WithMessage("Expiration timestamp must be in the future.");
     }
 }

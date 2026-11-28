@@ -65,6 +65,9 @@ type DocumentRepositoryPort interface {
 
 	// GetApiKeyBySecretHash retrieves an API key entity using its SHA-256 hashed secret.
 	GetApiKeyBySecretHash(ctx context.Context, secretHash string) (*domain.ApiKeyCacheItem, error)
+
+	// UpdateApiKeyLastUsedAt atomically records the most recent usage timestamp of an API key.
+	UpdateApiKeyLastUsedAt(ctx context.Context, apiKeyId string, usedAt time.Time) error
 }
 
 // AuthCachePort defines the outbound port for Redis caching and rate-limiting.

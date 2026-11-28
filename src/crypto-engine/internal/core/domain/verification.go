@@ -122,10 +122,19 @@ type VerificationLogEntity struct {
 
 // ApiKeyCacheItem represents cached API Key authorization details synchronized via Redis.
 type ApiKeyCacheItem struct {
-	ID       string `json:"id"`
-	UserID   string `json:"userId"`
-	Scopes   string `json:"scopes"` // e.g. "sign,verify"
-	IsActive bool   `json:"isActive"`
+	ID        string     `json:"id"`
+	UserID    string     `json:"userId"`
+	Scopes    string     `json:"scopes"` // e.g. "sign,verify"
+	IsActive  bool       `json:"isActive"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// IsExpired reports whether the API key has reached or passed its expiration timestamp.
+func (k *ApiKeyCacheItem) IsExpired(now time.Time) bool {
+	if k == nil || k.ExpiresAt == nil {
+		return false
+	}
+	return !now.Before(*k.ExpiresAt)
 }
 
 // HasScope checks whether the API key possesses the required permission scope.

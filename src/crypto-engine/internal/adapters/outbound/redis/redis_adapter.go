@@ -45,7 +45,7 @@ func NewRedisAuthCacheAdapter(addr, password string) (*RedisAuthCacheAdapter, er
 
 // GetApiKey fetches cached API Key metadata from Redis.
 func (r *RedisAuthCacheAdapter) GetApiKey(ctx context.Context, secretHash string) (*domain.ApiKeyCacheItem, error) {
-	if r.client == nil {
+	if r == nil || r.client == nil {
 		return nil, nil
 	}
 
@@ -67,7 +67,7 @@ func (r *RedisAuthCacheAdapter) GetApiKey(ctx context.Context, secretHash string
 
 // SetApiKey stores API Key metadata into Redis with the given expiration duration.
 func (r *RedisAuthCacheAdapter) SetApiKey(ctx context.Context, secretHash string, item *domain.ApiKeyCacheItem, ttl time.Duration) error {
-	if r.client == nil || item == nil {
+	if r == nil || r.client == nil || item == nil {
 		return nil
 	}
 
@@ -82,7 +82,7 @@ func (r *RedisAuthCacheAdapter) SetApiKey(ctx context.Context, secretHash string
 
 // CheckAndRecordVerifyRateLimit sets a 10-minute anti-spam key (SET NX) to determine if a verification is unique.
 func (r *RedisAuthCacheAdapter) CheckAndRecordVerifyRateLimit(ctx context.Context, docCode, ip string) (bool, error) {
-	if r.client == nil {
+	if r == nil || r.client == nil {
 		return true, nil // Fallback to unique if cache is disabled
 	}
 

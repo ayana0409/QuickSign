@@ -204,6 +204,7 @@
     "emptyTitle": "Chưa có khóa kết nối nào",
     "emptyDesc": "Tạo khóa mới nếu bạn cần kết nối từ phần mềm kế toán, hóa đơn hoặc hệ thống nội bộ.",
     "statusActive": "Đang bật",
+    "statusExpired": "Đã hết hạn",
     "statusRevoked": "Đã tắt",
     "fields": {
       "prefix": "Mã nhận diện",

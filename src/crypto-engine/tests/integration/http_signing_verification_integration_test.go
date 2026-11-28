@@ -127,6 +127,10 @@ func (r *inMemoryIntegrationRepo) GetApiKeyBySecretHash(ctx context.Context, sec
 	return nil, nil
 }
 
+func (r *inMemoryIntegrationRepo) UpdateApiKeyLastUsedAt(ctx context.Context, apiKeyId string, usedAt time.Time) error {
+	return nil
+}
+
 // In-Memory Vault Store for Integration Tests
 type inMemoryVaultStore struct {
 	secrets map[string][]byte

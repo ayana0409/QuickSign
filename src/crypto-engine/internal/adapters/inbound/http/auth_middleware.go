@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,27 +25,150 @@ const (
 	UserIDContextKey   contextKey = "userId"
 	ApiKeyIDContextKey contextKey = "apiKeyId"
 	ScopesContextKey   contextKey = "scopes"
+
+	apiKeyCacheTTL            = 15 * time.Minute
+	apiKeyUsageQueueSize      = 256
+	apiKeyUsageWorkerCount    = 2
+	apiKeyUsageThrottleWindow = 60 * time.Second
+	apiKeyThrottleMapMaxCap   = 2048
 )
 
-// AuthMiddleware provides cryptographically verified JWT Bearer (JWKS) and X-API-Key authentication.
+type apiKeyUsageTask struct {
+	apiKeyID string
+	usedAt   time.Time
+}
+
+// AuthMiddleware provides cryptographically verified JWT Bearer (JWKS) and X-API-Key authentication,
+// plus non-blocking background persistence of API Key last_used_at timestamps.
 type AuthMiddleware struct {
 	repoPort      ports.DocumentRepositoryPort
 	authCachePort ports.AuthCachePort
 	jwtVerifier   ports.JwtVerifierPort
+
+	usageMu       sync.Mutex
+	closed        bool
+	lastQueued    map[string]time.Time
+	usageQueue    chan apiKeyUsageTask
+	usageWg       sync.WaitGroup
+	closeOnce     sync.Once
 }
 
-// NewAuthMiddleware constructs a new AuthMiddleware.
+// NewAuthMiddleware constructs a new AuthMiddleware and starts its bounded background usage workers.
 // If jwtVerifier is nil, Bearer JWT requests fail closed with 401 UNAUTHORIZED while X-API-Key remains active.
 func NewAuthMiddleware(
 	repoPort ports.DocumentRepositoryPort,
 	authCachePort ports.AuthCachePort,
 	jwtVerifier ports.JwtVerifierPort,
 ) *AuthMiddleware {
-	return &AuthMiddleware{
+	mw := &AuthMiddleware{
 		repoPort:      repoPort,
 		authCachePort: authCachePort,
 		jwtVerifier:   jwtVerifier,
+		lastQueued:    make(map[string]time.Time),
+		usageQueue:    make(chan apiKeyUsageTask, apiKeyUsageQueueSize),
 	}
+
+	if repoPort != nil {
+		for range apiKeyUsageWorkerCount {
+			mw.usageWg.Add(1)
+			go mw.runUsageWorker()
+		}
+	}
+
+	return mw
+}
+
+// Close flushes pending API Key usage updates and terminates background workers cleanly.
+func (m *AuthMiddleware) Close() {
+	if m == nil {
+		return
+	}
+	m.closeOnce.Do(func() {
+		m.usageMu.Lock()
+		m.closed = true
+		close(m.usageQueue)
+		m.usageMu.Unlock()
+
+		m.usageWg.Wait()
+	})
+}
+
+func (m *AuthMiddleware) runUsageWorker() {
+	defer m.usageWg.Done()
+	for task := range m.usageQueue {
+		if m.repoPort == nil || strings.TrimSpace(task.apiKeyID) == "" {
+			continue
+		}
+		updateCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := m.repoPort.UpdateApiKeyLastUsedAt(updateCtx, task.apiKeyID, task.usedAt); err != nil {
+			log.Printf("[WARN] Background update of api_keys.last_used_at failed for key '%s': %v", task.apiKeyID, err)
+		}
+		cancel()
+	}
+}
+
+// recordApiKeyUsageAsync enqueues a throttled (max once per 60s per key) non-blocking update of last_used_at.
+func (m *AuthMiddleware) recordApiKeyUsageAsync(apiKeyID string, now time.Time) {
+	if m == nil || m.repoPort == nil || strings.TrimSpace(apiKeyID) == "" {
+		return
+	}
+
+	m.usageMu.Lock()
+	defer m.usageMu.Unlock()
+
+	if m.closed {
+		return
+	}
+
+	if last, ok := m.lastQueued[apiKeyID]; ok && now.Sub(last) < apiKeyUsageThrottleWindow {
+		return
+	}
+
+	// Prevent unbounded map growth when many distinct API keys are used over a long uptime.
+	if len(m.lastQueued) >= apiKeyThrottleMapMaxCap {
+		cutoff := now.Add(-apiKeyUsageThrottleWindow)
+		for k, ts := range m.lastQueued {
+			if ts.Before(cutoff) {
+				delete(m.lastQueued, k)
+			}
+		}
+		if len(m.lastQueued) >= apiKeyThrottleMapMaxCap {
+			clear(m.lastQueued)
+		}
+	}
+
+	select {
+	case m.usageQueue <- apiKeyUsageTask{apiKeyID: apiKeyID, usedAt: now}:
+		m.lastQueued[apiKeyID] = now
+	default:
+		// Drop non-blockingly when the queue is saturated so cryptographic endpoints never stall.
+	}
+}
+
+func (m *AuthMiddleware) resolveApiKey(ctx context.Context, rawApiKey string) (*domain.ApiKeyCacheItem, error) {
+	hash := sha256.Sum256([]byte(rawApiKey))
+	hashHex := hex.EncodeToString(hash[:])
+
+	if m.authCachePort != nil {
+		if cached, err := m.authCachePort.GetApiKey(ctx, hashHex); err == nil && cached != nil {
+			return cached, nil
+		}
+	}
+
+	if m.repoPort == nil {
+		return nil, nil
+	}
+
+	dbItem, dbErr := m.repoPort.GetApiKeyBySecretHash(ctx, hashHex)
+	if dbErr != nil || dbItem == nil {
+		return nil, dbErr
+	}
+
+	if m.authCachePort != nil {
+		_ = m.authCachePort.SetApiKey(ctx, hashHex, dbItem, apiKeyCacheTTL)
+	}
+
+	return dbItem, nil
 }
 
 // RequireAuth validates either Authorization: Bearer <JWT> (verified via JWKS) or X-API-Key: <key>, checking for the given scope.
@@ -55,23 +179,10 @@ func (m *AuthMiddleware) RequireAuth(requiredScope string, next http.HandlerFunc
 
 		// 1. Try API Key Authentication
 		if apiKeyHeader != "" {
-			hash := sha256.Sum256([]byte(apiKeyHeader))
-			hashHex := hex.EncodeToString(hash[:])
-
-			var cachedItem = false
-			item, err := m.authCachePort.GetApiKey(r.Context(), hashHex)
-			if err == nil && item != nil {
-				cachedItem = true
-			}
-
-			if !cachedItem {
-				dbItem, dbErr := m.repoPort.GetApiKeyBySecretHash(r.Context(), hashHex)
-				if dbErr != nil || dbItem == nil {
-					WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid API Key supplied.", nil)
-					return
-				}
-				item = dbItem
-				_ = m.authCachePort.SetApiKey(r.Context(), hashHex, item, 15*time.Minute)
+			item, err := m.resolveApiKey(r.Context(), apiKeyHeader)
+			if err != nil || item == nil {
+				WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid API Key supplied.", nil)
+				return
 			}
 
 			if !item.IsActive {
@@ -79,10 +190,18 @@ func (m *AuthMiddleware) RequireAuth(requiredScope string, next http.HandlerFunc
 				return
 			}
 
+			now := time.Now().UTC()
+			if item.IsExpired(now) {
+				WriteError(w, http.StatusUnauthorized, "API_KEY_EXPIRED", "The supplied API Key has expired.", nil)
+				return
+			}
+
 			if requiredScope != "" && !item.HasScope(requiredScope) {
 				WriteError(w, http.StatusForbidden, "API_KEY_SCOPE_INSUFFICIENT", fmt.Sprintf("API Key lacks required scope '%s'.", requiredScope), nil)
 				return
 			}
+
+			m.recordApiKeyUsageAsync(item.ID, now)
 
 			ctx := context.WithValue(r.Context(), UserIDContextKey, item.UserID)
 			ctx = context.WithValue(ctx, ApiKeyIDContextKey, item.ID)
@@ -134,15 +253,13 @@ func (m *AuthMiddleware) OptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
 
 		if apiKeyHeader != "" {
-			hash := sha256.Sum256([]byte(apiKeyHeader))
-			hashHex := hex.EncodeToString(hash[:])
-			item, _ := m.authCachePort.GetApiKey(r.Context(), hashHex)
-			if item == nil {
-				item, _ = m.repoPort.GetApiKeyBySecretHash(r.Context(), hashHex)
-			}
-			if item != nil && item.IsActive {
+			item, err := m.resolveApiKey(r.Context(), apiKeyHeader)
+			now := time.Now().UTC()
+			if err == nil && item != nil && item.IsActive && !item.IsExpired(now) && item.HasScope("verify") {
+				m.recordApiKeyUsageAsync(item.ID, now)
 				ctx := context.WithValue(r.Context(), UserIDContextKey, item.UserID)
 				ctx = context.WithValue(ctx, ApiKeyIDContextKey, item.ID)
+				ctx = context.WithValue(ctx, ScopesContextKey, item.Scopes)
 				next(w, r.WithContext(ctx))
 				return
 			}

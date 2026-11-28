@@ -179,63 +179,73 @@ export function ApiKeysManager() {
 
       {!loading && keys.length > 0 && (
         <div className="space-y-3">
-          {keys.map((item) => (
-            <DoubleBezelCard key={item.id}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-white">
-                      {item.name}
-                    </h2>
-                    <span
-                      className={
-                        item.isActive ? uiStyles.badge.emerald : uiStyles.badge.danger
-                      }
+          {keys.map((item) => {
+            const isExpired =
+              item.isActive &&
+              Boolean(
+                item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now()
+              );
+            const badgeClass = !item.isActive
+              ? uiStyles.badge.danger
+              : isExpired
+                ? uiStyles.badge.amber
+                : uiStyles.badge.emerald;
+            const badgeLabel = !item.isActive
+              ? t.dashboard.apiKeys.statusRevoked
+              : isExpired
+                ? t.dashboard.apiKeys.statusExpired
+                : t.dashboard.apiKeys.statusActive;
+
+            return (
+              <DoubleBezelCard key={item.id}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-white">
+                        {item.name}
+                      </h2>
+                      <span className={badgeClass}>{badgeLabel}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                      <span className={uiStyles.typography.monoCode}>
+                        {item.keyPrefix}...
+                      </span>
+                      <span>•</span>
+                      <span>
+                        {t.dashboard.apiKeys.fields.scopes}: {item.scopes}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+                      <span>
+                        {t.dashboard.apiKeys.fields.lastUsed}:{" "}
+                        {formatDate(item.lastUsedAt) ??
+                          t.dashboard.apiKeys.fields.neverUsed}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        {t.dashboard.apiKeys.fields.expiresAt}:{" "}
+                        {formatDate(item.expiresAt) ??
+                          t.dashboard.apiKeys.fields.noExpiry}
+                      </span>
+                    </div>
+                  </div>
+
+                  {item.isActive && (
+                    <button
+                      type="button"
+                      onClick={() => setRevokeTarget(item)}
+                      className={`${uiStyles.button.dangerPill} shrink-0 self-start sm:self-center`}
                     >
-                      {item.isActive
-                        ? t.dashboard.apiKeys.statusActive
-                        : t.dashboard.apiKeys.statusRevoked}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                    <span className={uiStyles.typography.monoCode}>
-                      {item.keyPrefix}...
-                    </span>
-                    <span>•</span>
-                    <span>
-                      {t.dashboard.apiKeys.fields.scopes}: {item.scopes}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
-                    <span>
-                      {t.dashboard.apiKeys.fields.lastUsed}:{" "}
-                      {formatDate(item.lastUsedAt) ??
-                        t.dashboard.apiKeys.fields.neverUsed}
-                    </span>
-                    <span>•</span>
-                    <span>
-                      {t.dashboard.apiKeys.fields.expiresAt}:{" "}
-                      {formatDate(item.expiresAt) ??
-                        t.dashboard.apiKeys.fields.noExpiry}
-                    </span>
-                  </div>
+                      <Trash size={15} weight="light" />
+                      <span>{t.dashboard.apiKeys.fields.revoke}</span>
+                    </button>
+                  )}
                 </div>
-
-                {item.isActive && (
-                  <button
-                    type="button"
-                    onClick={() => setRevokeTarget(item)}
-                    className={`${uiStyles.button.dangerPill} shrink-0 self-start sm:self-center`}
-                  >
-                    <Trash size={15} weight="light" />
-                    <span>{t.dashboard.apiKeys.fields.revoke}</span>
-                  </button>
-                )}
-              </div>
-            </DoubleBezelCard>
-          ))}
+              </DoubleBezelCard>
+            );
+          })}
         </div>
       )}
 
@@ -290,6 +300,7 @@ export function ApiKeysManager() {
           <FormField
             label={t.dashboard.apiKeys.createModal.expiresLabel}
             type="datetime-local"
+            min={new Date().toISOString().slice(0, 16)}
             value={expiresAt}
             onChange={(e) => setExpiresAt(e.target.value)}
             disabled={creating}

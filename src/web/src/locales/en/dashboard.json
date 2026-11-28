@@ -204,6 +204,7 @@
     "emptyTitle": "No API keys yet",
     "emptyDesc": "Create a key when you want to connect invoicing or internal software.",
     "statusActive": "Active",
+    "statusExpired": "Expired",
     "statusRevoked": "Revoked",
     "fields": {
       "prefix": "Key prefix",
