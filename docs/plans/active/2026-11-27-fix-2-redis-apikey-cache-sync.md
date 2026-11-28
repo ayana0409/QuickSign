@@ -30,7 +30,7 @@
 | :--- | :---: | :--- | :--- |
 | Domain.Shared Constant | `[NEW]` | `src/management/src/QuickSign.Domain.Shared/ApiKeys/ApiKeyCacheConsts.cs` | Định nghĩa `KeyPrefix = "qs_key:"` và `DefaultTtl = TimeSpan.FromMinutes(15)` |
 | `.NET` Application Service | `[MODIFY]` | `src/management/src/QuickSign.Application/Services/ApiKeyAppService.cs` | Dùng `ApiKeyCacheConsts`, set TTL 15 phút khi tạo, xóa đúng `qs_key:{hash}` khi thu hồi (chống lỗi Redis bằng try/catch log warning), đổi `IsInRole("Admin")` $\rightarrow$ `IsAdmin` |
-| `Go` Redis Adapter | `[MODIFY]` | `src/crypto-engine/internal/adapters/outbound/redis/redis_adapter.go` | Định nghĩa hằng số `apiKeyCachePrefix = "qs_key:"`, dùng thống nhất cho cả `GetApiKey` và `SetApiKey` |
+| `Go` Domain & Redis Adapter | `[MODIFY]` | `src/crypto-engine/internal/core/domain/verification.go`, `src/crypto-engine/internal/adapters/outbound/redis/redis_adapter.go` | Bổ sung JSON tag camelCase (`id`, `userId`, `scopes`, `isActive`) cho `ApiKeyCacheItem`; định nghĩa hằng số `apiKeyCachePrefix = "qs_key:"` dùng thống nhất cho cả `GetApiKey` và `SetApiKey` |
 | Unit Tests | `[NEW]` / `[MODIFY]` | `src/management/test/QuickSign.Application.Tests/ApiKeys/ApiKeyAppServiceTests.cs`, `src/crypto-engine/tests/unit/auth_middleware_test.go` | Kiểm thử đồng bộ key `qs_key:{hash}`, JSON deserialization giữa `.NET` $\leftrightarrow$ `Go`, và quyền thu hồi của `admin`/`sso-admin` |
 
 ---
