@@ -5,8 +5,8 @@
 
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-27-FIX-5-VERIFY-BY-CODE-REVOCATION`
-* **File Kế Hoạch:** `docs/plans/active/2026-11-27-fix-5-verify-by-code-revocation-check.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
+* **File Kế Hoạch:** `docs/plans/archived/2026-11-27-fix-5-verify-by-code-revocation-check.md`
+* **Trạng Thái (Status):** `COMPLETED` *(Đã hoàn thành, kiểm thử Go & Next.js PASS 100% và lưu trữ)*
 * **Mức Độ Ưu Tiên:** `MEDIUM` (An toàn nghiệp vụ Long-Term Validation khi quét QR)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/crypto-engine/` — `VerificationService.VerifyByCode` đối chiếu `cert.InvalidatedFrom` / `cert.ExpiresAt` với `doc.CreatedAt` theo LTV (tách thành helper dùng chung `evaluateCertificateAtSigning`), trả `CERT_REVOKED` / `CERT_EXPIRED_AT_SIGNING` với `IsValid: false`, đặt `RevocationChecked: true` khi tra được chứng thư, ghi log `verification_logs` đúng trạng thái; cập nhật mô tả Swagger của `HandleVerifyByCode`.
@@ -50,11 +50,11 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (`Go`):** Thêm `evaluateCertificateAtSigning`, áp dụng vào `VerifyByCode` (và refactor `verifyPdf`/`verifyJws` dùng chung); cập nhật GoDoc `HandleVerifyByCode`.
-- [ ] **Bước 2 (`Next.js`):** Cập nhật `verification-view-model.ts` và `qr-lookup-view.tsx`.
-- [ ] **Bước 3 (Testing):** Bổ sung test `Go` + `Vitest`; chạy `go vet ./...`, `go test ./internal/... ./tests/unit/...`, `tsc --noEmit`, `vitest run`.
-- [ ] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ plan vào `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (`Go`):** Thêm `evaluateCertificateAtSigning`, áp dụng vào `VerifyByCode` (và refactor `verifyPdf`/`verifyJws` dùng chung); cập nhật GoDoc `HandleVerifyByCode`.
+- [x] **Bước 2 (`Next.js`):** Cập nhật `verification-view-model.ts` và `qr-lookup-view.tsx`.
+- [x] **Bước 3 (Testing):** Bổ sung test `Go` + `Vitest`; chạy `go vet ./...`, `go build ./cmd/server`, `go test -v ./internal/... ./tests/unit/...` (**54/54 PASS**), `tsc --noEmit` (0 lỗi), `vitest run` (**46/46 PASS**).
+- [x] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ plan vào `docs/plans/archived/`.
 
 ---
 

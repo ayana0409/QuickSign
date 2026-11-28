@@ -24,11 +24,19 @@ export function getVerificationViewModel(
     case "CERT_REVOKED":
       return { tone: "danger", statusKey: "CERT_REVOKED" };
     case "CERT_EXPIRED_AT_SIGNING":
-      return { tone: "warning", statusKey: "CERT_EXPIRED_AT_SIGNING" };
+      return { tone: "danger", statusKey: "CERT_EXPIRED_AT_SIGNING" };
     case "UNKNOWN_SIGNATURE":
     default:
       return { tone: "neutral", statusKey: "UNKNOWN_SIGNATURE" };
   }
+}
+
+/**
+ * The QR security notice only makes sense when the code exists and the signer
+ * certificate was valid at signing time; revoked or expired results must not show it.
+ */
+export function shouldShowQrSecurityNotice(status: ValidationStatus): boolean {
+  return status === "CODE_EXISTS_UNVERIFIED_CONTENT";
 }
 
 /**

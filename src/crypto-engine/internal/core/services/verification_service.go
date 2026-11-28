@@ -130,15 +130,8 @@ func (s *VerificationService) verifyPdf(ctx context.Context, input domain.Verify
 		if certErr != nil {
 			valStatus = domain.StatusUnknownSignature
 			isValid = false
-		} else if cert.InvalidatedFrom != nil && sigData.SigningTime.After(*cert.InvalidatedFrom) {
-			valStatus = domain.StatusCertRevoked
-			isValid = false
-		} else if !cert.NeverExpires && sigData.SigningTime.After(cert.ExpiresAt) {
-			valStatus = domain.StatusCertExpiredAtSigning
-			isValid = false
 		} else {
-			valStatus = domain.StatusValid
-			isValid = true
+			valStatus, isValid = evaluateCertificateAtSigning(cert, sigData.SigningTime)
 		}
 	}
 
@@ -238,15 +231,8 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 	if isTampered {
 		valStatus = domain.StatusTamperedContent
 		isValid = false
-	} else if cert.InvalidatedFrom != nil && doc.CreatedAt.After(*cert.InvalidatedFrom) {
-		valStatus = domain.StatusCertRevoked
-		isValid = false
-	} else if !cert.NeverExpires && doc.CreatedAt.After(cert.ExpiresAt) {
-		valStatus = domain.StatusCertExpiredAtSigning
-		isValid = false
 	} else {
-		valStatus = domain.StatusValid
-		isValid = true
+		valStatus, isValid = evaluateCertificateAtSigning(cert, doc.CreatedAt)
 	}
 
 	isUnique := true
@@ -279,7 +265,8 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 	}, nil
 }
 
-// VerifyByCode performs a public QR code lookup while preventing Security Illusion (ADR 0001 §6).
+// VerifyByCode performs a public QR code lookup while enforcing Long-Term Validation (LTV)
+// certificate checks and preventing Security Illusion (ADR 0001 §6).
 func (s *VerificationService) VerifyByCode(ctx context.Context, documentCode string, verifierIP string, userAgent string) (*domain.VerifyResult, error) {
 	if strings.TrimSpace(documentCode) == "" {
 		return nil, domain.ErrEmptyVerifyPayload
@@ -290,13 +277,24 @@ func (s *VerificationService) VerifyByCode(ctx context.Context, documentCode str
 		return nil, domain.ErrDocumentNotFound
 	}
 
-	cert, err := s.repoPort.GetCertificateById(ctx, doc.CertificateID)
 	signerSubject := "QuickSign Verified Signer"
+	valStatus := domain.StatusCodeExistsUnverified
+	isValid := true
+	revocationChecked := false
+	warning := "Mã tài liệu hợp lệ trên hệ thống. Vui lòng tải tệp gốc lên để xác minh nội dung chưa bị chỉnh sửa."
+
+	cert, err := s.repoPort.GetCertificateById(ctx, doc.CertificateID)
 	if err == nil && cert != nil {
 		signerSubject = cert.SubjectName
+		revocationChecked = true
+		if status, ok := evaluateCertificateAtSigning(cert, doc.CreatedAt); !ok {
+			valStatus = status
+			isValid = false
+			warning = ""
+		}
 	}
 
-	// ADR 0001 §6: Return special status CODE_EXISTS_UNVERIFIED_CONTENT
+	// ADR 0001 §6: Record lookup and return LTV-evaluated status
 	isUnique := true
 	if s.authCachePort != nil {
 		isUnique, _ = s.authCachePort.CheckAndRecordVerifyRateLimit(ctx, doc.DocumentCode, verifierIP)
@@ -309,22 +307,34 @@ func (s *VerificationService) VerifyByCode(ctx context.Context, documentCode str
 		VerificationMethod: "WEB_CODE",
 		VerifierIP:         verifierIP,
 		UserAgent:          &userAgent,
-		IsValid:            true,
-		ValidationStatus:   domain.StatusCodeExistsUnverified,
+		IsValid:            isValid,
+		ValidationStatus:   valStatus,
 		VerifiedAt:         time.Now().UTC(),
 	})
 
 	return &domain.VerifyResult{
-		IsValid:             true,
-		ValidationStatus:    domain.StatusCodeExistsUnverified,
+		IsValid:             isValid,
+		ValidationStatus:    valStatus,
 		DocumentCode:        doc.DocumentCode,
 		DocumentName:        doc.DocumentName,
 		SignerSubject:       signerSubject,
 		SigningTime:         &doc.CreatedAt,
 		Sha256Hash:          doc.SignedHash,
-		RevocationChecked:   false,
-		VerificationWarning: "Mã tài liệu hợp lệ trên hệ thống. Vui lòng tải tệp gốc lên để xác minh nội dung chưa bị chỉnh sửa.",
+		RevocationChecked:   revocationChecked,
+		VerificationWarning: warning,
 	}, nil
+}
+
+// evaluateCertificateAtSigning applies Long-Term Validation (LTV) rules: a signature is only
+// invalidated when the signing time falls after the revocation cut-off or certificate expiry.
+func evaluateCertificateAtSigning(cert *domain.CertificateEntity, signingTime time.Time) (domain.ValidationStatus, bool) {
+	if cert.InvalidatedFrom != nil && signingTime.After(*cert.InvalidatedFrom) {
+		return domain.StatusCertRevoked, false
+	}
+	if !cert.NeverExpires && signingTime.After(cert.ExpiresAt) {
+		return domain.StatusCertExpiredAtSigning, false
+	}
+	return domain.StatusValid, true
 }
 
 func parsePublicKeyPem(pemStr string) (any, error) {

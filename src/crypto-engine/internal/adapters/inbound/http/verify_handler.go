@@ -127,13 +127,14 @@ func (h *VerifyHandler) HandleVerifyFile(w http.ResponseWriter, r *http.Request)
 //
 //	@Summary      Public QR code lookup
 //	@Description  Looks up a document by its tracking code (scanned from the QR printed on the document).
-//	@Description  Returns `CODE_EXISTS_UNVERIFIED_CONTENT` per ADR 0001 §6 (Security Illusion Prevention):
-//	@Description  the caller is informed the code exists but is **not** guaranteed the content is intact.
-//	@Description  The user must upload the original file to `/api/v1/verify/file` for full content verification.
+//	@Description  Evaluates Long-Term Validation (LTV) certificate status at signing time: if the signing
+//	@Description  certificate was revoked (`CERT_REVOKED`) or expired (`CERT_EXPIRED_AT_SIGNING`) prior to
+//	@Description  signing, returns `isValid: false`. Otherwise returns `CODE_EXISTS_UNVERIFIED_CONTENT` per
+//	@Description  ADR 0001 §6 (Security Illusion Prevention) prompting the user to upload the original file.
 //	@Tags         Verification
 //	@Produce      json
 //	@Param        documentCode  path      string               true  "Document code embedded in the QR (e.g. DOC-2026-6AB19FD9)"
-//	@Success      200           {object}  domain.VerifyResult  "Code exists — verification warning included"
+//	@Success      200           {object}  domain.VerifyResult  "Lookup result with LTV status and optional verification warning"
 //	@Failure      400           {object}  ErrorResponse        "Missing or empty document code"
 //	@Failure      404           {object}  ErrorResponse        "Document code not found in the system"
 //	@Router       /api/v1/verify/code/{documentCode} [get]

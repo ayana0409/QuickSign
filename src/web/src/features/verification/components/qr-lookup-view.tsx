@@ -17,7 +17,10 @@ import {
   isValidDocumentCode,
   normalizeDocumentCode,
 } from "@/features/verification/utils/document-code";
-import { detectCodeMismatch } from "@/features/verification/utils/verification-view-model";
+import {
+  detectCodeMismatch,
+  shouldShowQrSecurityNotice,
+} from "@/features/verification/utils/verification-view-model";
 import { mapErrorMessage } from "@/i18n/map-error-message";
 import { useTranslation } from "@/i18n/language-context";
 import { uiStyles } from "@/styles/ui.styles";
@@ -89,7 +92,9 @@ export function QrLookupView({ rawCode }: { rawCode: string }) {
             <>
               {!fileVerify.result && (
                 <>
-                  <SecurityNoticeBanner />
+                  {shouldShowQrSecurityNotice(
+                    codeLookup.result.validationStatus
+                  ) && <SecurityNoticeBanner />}
                   <VerificationResultCard result={codeLookup.result} />
                 </>
               )}
