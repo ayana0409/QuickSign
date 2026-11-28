@@ -42,6 +42,10 @@ public sealed class QuickSignApplicationAutoMapperProfile : Profile
             .ForMember(d => d.OriginalHash, opt => opt.MapFrom(s => s.OriginalHash.Value))
             .ForMember(d => d.SignedHash, opt => opt.MapFrom(s => s.SignedHash.Value));
 
+        // SignedDocument -> PublicDocumentLookupDto (sanitized anonymous lookup payload)
+        CreateMap<SignedDocument, PublicDocumentLookupDto>()
+            .ForMember(d => d.DocumentCode, opt => opt.MapFrom(s => s.DocumentCode.Value));
+
         // VerificationLog -> VerificationLogDto
         CreateMap<VerificationLog, VerificationLogDto>()
             .ForMember(d => d.SubmittedHash, opt => opt.MapFrom(s => s.SubmittedHash.Value));

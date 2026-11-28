@@ -82,6 +82,23 @@ public sealed class EfCoreSignedDocumentRepository : ISignedDocumentRepository
         return stats ?? new SystemDocumentStats(0, 0, 0, 0);
     }
 
+    public async Task<SystemDocumentStats> GetUserStatsAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        // Aggregate per-user document metrics directly in SQL rather than materializing all SignedDocuments rows.
+        var stats = await _dbContext.SignedDocuments
+            .AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .GroupBy(_ => 1)
+            .Select(g => new SystemDocumentStats(
+                g.Count(),
+                g.Sum(x => x.TotalVerifyCount),
+                g.Sum(x => x.UniqueVerifyCount),
+                g.Sum(x => x.TamperedAlertCount)))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return stats ?? new SystemDocumentStats(0, 0, 0, 0);
+    }
+
     public async Task<StorageSummaryStats> GetStorageSummaryAsync(CancellationToken cancellationToken = default)
     {
         // Aggregate PDF binary storage distribution directly in PostgreSQL without loading entities.

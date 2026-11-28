@@ -593,7 +593,7 @@ Mảng danh sách các tài liệu đã ký (`Array of SignedDocumentDto`).
 | `documentCode` | `string` | **Required** | Mã định danh tài liệu in trên QR Code (định dạng `DOC-YYYY-XXXXXXXX`) |
 
 #### Response Thành Công (HTTP 200 OK)
-Đối tượng `SignedDocumentDto` chứa thông tin tóm lược của tài liệu.
+Đối tượng `PublicDocumentLookupDto` chứa thông tin công khai rút gọn của tài liệu (`documentCode`, `documentName`, `docType`, `createdAt`, `totalVerifyCount`), không lộ định danh nội bộ (`userId`, `certificateId`, `apiKeyId`) hay đường dẫn lưu trữ S3 (`storagePath`).
 
 #### Mã Lỗi Thường Gặp
 * `DOCUMENT_NOT_FOUND` (404): Mã tài liệu không tồn tại trên hệ thống.

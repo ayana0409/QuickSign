@@ -5,8 +5,8 @@
 
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-27-FIX-6-STATS-SQL-AND-PUBLIC-DOC-DTO`
-* **File Kế Hoạch:** `docs/plans/active/2026-11-27-fix-6-statistics-sql-and-public-doc-dto.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
+* **File Kế Hoạch:** `docs/plans/archived/2026-11-27-fix-6-statistics-sql-and-public-doc-dto.md`
+* **Trạng Thái (Status):** `COMPLETED` *(Đã hoàn thành, kiểm thử .NET PASS 100% và lưu trữ)*
 * **Mức Độ Ưu Tiên:** `MEDIUM` (Hiệu năng bộ nhớ RAM & bảo mật dữ liệu công khai)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/management/` — Thêm `GetUserStatsAsync(userId)` trên `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository` (SQL `GroupBy` + `Sum` trực tiếp trên PostgreSQL, `.AsNoTracking()`), thêm `CountActiveByUserIdAsync(userId)` trên `IApiKeyRepository` / `EfCoreApiKeyRepository` (lọc cả `ExpiresAt`), tối ưu `StatisticsAppService.GetMyOverviewStatsAsync`, tách `PublicDocumentLookupDto` (chỉ gồm `DocumentCode`, `DocumentName`, `DocType`, `CreatedAt`, `TotalVerifyCount`) + mapping trong `QuickSignApplicationAutoMapperProfile` cho `GET /api/v1/documents/code/{documentCode}` để không rò rỉ `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath`, và chuẩn hóa kiểm tra `_currentUserService.IsAdmin` tại `DocumentAppService`.
@@ -16,12 +16,12 @@
 
 ## 2. Phân Tích Vấn Đề & Giải Pháp
 * **Vấn đề 1 (Nút thắt RAM & băng thông DB trên `/api/v1/stats/overview`):**
-  * `StatisticsAppService.GetMyOverviewStatsAsync` đang gọi `GetListByUserIdAsync(userId, 0, int.MaxValue)` kéo toàn bộ bản ghi `signed_documents` (bao gồm cả cột text `signature_value`) và danh sách `api_keys` lên RAM `.NET` chỉ để tính `Count` và `Sum`; đồng thời `apiKeys.Count(k => k.IsActive)` còn đếm nhầm cả API Key đã quá hạn `ExpiresAt`.
+  * `StatisticsAppService.GetMyOverviewStatsAsync` trước đây gọi `GetListByUserIdAsync(userId, 0, int.MaxValue)` kéo toàn bộ bản ghi `signed_documents` (bao gồm cả cột text `signature_value`) và danh sách `api_keys` lên RAM `.NET` chỉ để tính `Count` và `Sum`; đồng thời `apiKeys.Count(k => k.IsActive)` còn đếm nhầm cả API Key đã quá hạn `ExpiresAt`.
   * **Giải pháp:** Thêm 2 hàm tổng hợp SQL trực tiếp (tuần tự trên scoped `DbContext`):
     * `ISignedDocumentRepository.GetUserStatsAsync(string userId, CancellationToken)` trả về `SystemDocumentStats` (1 câu SQL `COUNT`/`SUM` giống `GetSystemStatsAsync`).
     * `IApiKeyRepository.CountActiveByUserIdAsync(string userId, CancellationToken)` lọc `x.UserId == userId && x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now)`.
 * **Vấn đề 2 (Lộ metadata nội bộ trên endpoint `[AllowAnonymous]`):**
-  * `GET /api/v1/documents/code/{documentCode}` đang trả nguyên `SignedDocumentDto` chứa `Id`, `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath`, `OriginalHash`, `SignedHash`.
+  * `GET /api/v1/documents/code/{documentCode}` trước đây trả nguyên `SignedDocumentDto` chứa `Id`, `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath`, `OriginalHash`, `SignedHash`.
   * **Giải pháp:** Trả về DTO công khai rút gọn `PublicDocumentLookupDto` chỉ chứa `DocumentCode`, `DocumentName`, `DocType`, `CreatedAt`, `TotalVerifyCount`. Đồng thời thay `_currentUserService.IsInRole("Admin")` tại `DocumentAppService` dòng 55 & 90 thành `_currentUserService.IsAdmin` để đồng bộ với các service khác (`Admin` / `admin` / `sso-admin`).
 
 ---
@@ -51,11 +51,11 @@
 
 ## 6. Execution Checklist
 
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Repositories):** Bổ sung `GetUserStatsAsync` và `CountActiveByUserIdAsync` vào Domain Interfaces và EF Core Implementations.
-- [ ] **Bước 2 (DTO, Mapping & Services):** Tạo `PublicDocumentLookupDto`, cập nhật `QuickSignApplicationAutoMapperProfile`, `IDocumentAppService`, `StatisticsAppService`, `DocumentAppService`, `DocumentsController`.
-- [ ] **Bước 3 (Testing & Docs):** Viết unit tests cho `StatisticsAppService` & `DocumentAppService`, cập nhật `docs/quicksign_api_specification.md`; chạy `dotnet build -c Release -m:1 --no-restore -p:NuGetAudit=false` & `dotnet test`.
-- [ ] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển vào `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Repositories):** Bổ sung `GetUserStatsAsync` và `CountActiveByUserIdAsync` vào Domain Interfaces và EF Core Implementations.
+- [x] **Bước 2 (DTO, Mapping & Services):** Tạo `PublicDocumentLookupDto`, cập nhật `QuickSignApplicationAutoMapperProfile`, `IDocumentAppService`, `StatisticsAppService`, `DocumentAppService`, `DocumentsController`.
+- [x] **Bước 3 (Testing & Docs):** Viết unit tests cho `StatisticsAppService` & `DocumentAppService`, cập nhật `docs/quicksign_api_specification.md`; chạy `dotnet build -c Release -m:1 --no-restore -p:NuGetAudit=false` (`0 Error(s)`) & `dotnet test` (**75/75 PASS**).
+- [x] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển vào `docs/plans/archived/`.
 
 ---
 

@@ -13,6 +13,7 @@ public interface ISignedDocumentRepository
     Task<int> GetCountByUserIdAsync(string userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VerificationLog>> GetVerificationLogsAsync(Guid signedDocumentId, int skipCount = 0, int maxResultCount = 50, CancellationToken cancellationToken = default);
     Task<SystemDocumentStats> GetSystemStatsAsync(CancellationToken cancellationToken = default);
+    Task<SystemDocumentStats> GetUserStatsAsync(string userId, CancellationToken cancellationToken = default);
     Task<StorageSummaryStats> GetStorageSummaryAsync(CancellationToken cancellationToken = default);
     Task<int> CountCleanupCandidatesAsync(DateTimeOffset cutoffUtc, string? search = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SignedDocument>> GetCleanupCandidatesAsync(

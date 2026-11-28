@@ -31,18 +31,19 @@ public sealed class StatisticsAppService : IStatisticsAppService
     {
         var userId = _currentUserService.GetRequiredUserId();
 
-        var documents = await _signedDocumentRepository.GetListByUserIdAsync(userId, 0, int.MaxValue, cancellationToken);
+        // Execute lightweight O(1) SQL aggregations sequentially on the scoped DbContext.
+        var documentStats = await _signedDocumentRepository.GetUserStatsAsync(userId, cancellationToken);
         var activeCertsCount = await _certificateRepository.CountActiveByUserIdAsync(userId, cancellationToken);
-        var apiKeys = await _apiKeyRepository.GetListByUserIdAsync(userId, cancellationToken);
+        var activeApiKeysCount = await _apiKeyRepository.CountActiveByUserIdAsync(userId, cancellationToken);
 
         return new DashboardOverviewStatsDto
         {
-            TotalSignedDocuments = documents.Count,
-            TotalVerifications = documents.Sum(d => d.TotalVerifyCount),
-            UniqueVerifications = documents.Sum(d => d.UniqueVerifyCount),
-            TamperedAlerts = documents.Sum(d => d.TamperedAlertCount),
+            TotalSignedDocuments = documentStats.TotalSignedDocuments,
+            TotalVerifications = documentStats.TotalVerifications,
+            UniqueVerifications = documentStats.UniqueVerifications,
+            TamperedAlerts = documentStats.TamperedAlerts,
             ActiveCertificates = activeCertsCount,
-            ActiveApiKeys = apiKeys.Count(k => k.IsActive)
+            ActiveApiKeys = activeApiKeysCount
         };
     }
 }

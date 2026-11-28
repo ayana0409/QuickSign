@@ -38,6 +38,14 @@ public sealed class EfCoreApiKeyRepository : IApiKeyRepository
             .ToListAsync(cancellationToken);
     }
 
+    public Task<int> CountActiveByUserIdAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return _dbContext.ApiKeys
+            .AsNoTracking()
+            .CountAsync(x => x.UserId == userId && x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now), cancellationToken);
+    }
+
     public Task<int> CountAllActiveAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;

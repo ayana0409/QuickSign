@@ -52,7 +52,7 @@ public sealed class DocumentAppService : IDocumentAppService
                 "Document not found.",
                 404);
 
-        if (document.UserId != userId && !_currentUserService.IsInRole("Admin"))
+        if (document.UserId != userId && !_currentUserService.IsAdmin)
         {
             throw new BusinessException(
                 QuickSignDomainErrorCodes.ForbiddenAccess,
@@ -63,7 +63,7 @@ public sealed class DocumentAppService : IDocumentAppService
         return _mapper.Map<SignedDocumentDto>(document);
     }
 
-    public async Task<SignedDocumentDto> GetByCodeAsync(string documentCode, CancellationToken cancellationToken = default)
+    public async Task<PublicDocumentLookupDto> GetByCodeAsync(string documentCode, CancellationToken cancellationToken = default)
     {
         var document = await _signedDocumentRepository.GetByCodeAsync(documentCode, cancellationToken)
             ?? throw new BusinessException(
@@ -71,7 +71,7 @@ public sealed class DocumentAppService : IDocumentAppService
                 "Document not found with the specified code.",
                 404);
 
-        return _mapper.Map<SignedDocumentDto>(document);
+        return _mapper.Map<PublicDocumentLookupDto>(document);
     }
 
     public async Task<IReadOnlyList<VerificationLogDto>> GetVerificationHistoryAsync(
@@ -87,7 +87,7 @@ public sealed class DocumentAppService : IDocumentAppService
                 "Document not found.",
                 404);
 
-        if (document.UserId != userId && !_currentUserService.IsInRole("Admin"))
+        if (document.UserId != userId && !_currentUserService.IsAdmin)
         {
             throw new BusinessException(
                 QuickSignDomainErrorCodes.ForbiddenAccess,

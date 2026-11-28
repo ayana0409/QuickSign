@@ -33,7 +33,7 @@ public sealed class DocumentsController : QuickSignControllerBase
 
     [HttpGet("code/{documentCode}")]
     [AllowAnonymous]
-    public Task<SignedDocumentDto> GetByCodeAsync(string documentCode, CancellationToken cancellationToken)
+    public Task<PublicDocumentLookupDto> GetByCodeAsync(string documentCode, CancellationToken cancellationToken)
     {
         return _documentAppService.GetByCodeAsync(documentCode, cancellationToken);
     }
