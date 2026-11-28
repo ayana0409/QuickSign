@@ -9,20 +9,20 @@
 * **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
 * **Mức Độ Ưu Tiên:** `MEDIUM` (Hiệu năng bộ nhớ RAM & bảo mật dữ liệu công khai)
 * **Phạm Vi Tác Động (Affected Layers):**
-  - `src/management/` — Thêm `GetUserStatsAsync(userId)` trên `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository` (SQL `GroupBy` + `Sum` trực tiếp trên PostgreSQL, `.AsNoTracking()`), thêm `CountActiveByUserIdAsync(userId)` trên `IApiKeyRepository` / `EfCoreApiKeyRepository`, tối ưu `StatisticsAppService.GetMyOverviewStatsAsync`, tách `PublicDocumentLookupDto` (chỉ gồm `DocumentCode`, `DocumentName`, `DocType`, `CreatedAt`, `TotalVerifyCount`) cho `GET /api/v1/documents/code/{documentCode}` để không rò rỉ `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath`, và chuẩn hóa kiểm tra `_currentUserService.IsAdmin` tại `DocumentAppService`.
+  - `src/management/` — Thêm `GetUserStatsAsync(userId)` trên `ISignedDocumentRepository` / `EfCoreSignedDocumentRepository` (SQL `GroupBy` + `Sum` trực tiếp trên PostgreSQL, `.AsNoTracking()`), thêm `CountActiveByUserIdAsync(userId)` trên `IApiKeyRepository` / `EfCoreApiKeyRepository` (lọc cả `ExpiresAt`), tối ưu `StatisticsAppService.GetMyOverviewStatsAsync`, tách `PublicDocumentLookupDto` (chỉ gồm `DocumentCode`, `DocumentName`, `DocType`, `CreatedAt`, `TotalVerifyCount`) + mapping trong `QuickSignApplicationAutoMapperProfile` cho `GET /api/v1/documents/code/{documentCode}` để không rò rỉ `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath`, và chuẩn hóa kiểm tra `_currentUserService.IsAdmin` tại `DocumentAppService`.
   - `docs/` — Cập nhật mô tả response của mục `5.3` trong `docs/quicksign_api_specification.md`.
 
 ---
 
 ## 2. Phân Tích Vấn Đề & Giải Pháp
 * **Vấn đề 1 (Nút thắt RAM & băng thông DB trên `/api/v1/stats/overview`):**
-  * `StatisticsAppService.GetMyOverviewStatsAsync` đang gọi `GetListByUserIdAsync(userId, 0, int.MaxValue)` kéo toàn bộ hàng trăm/nghìn bản ghi `signed_documents` (bao gồm cả cột text `signature_value`) và danh sách `api_keys` lên RAM `.NET` chỉ để tính `Count` và `Sum`.
-  * **Giải pháp:** Thêm 2 hàm tổng hợp SQL trực tiếp:
-    * `ISignedDocumentRepository.GetUserStatsAsync(string userId, CancellationToken)` trả về `SystemDocumentStats` (dùng 1 câu SQL `COUNT`/`SUM` giống `GetSystemStatsAsync`).
-    * `IApiKeyRepository.CountActiveByUserIdAsync(string userId, CancellationToken)` (lọc `UserId == userId && IsActive && (ExpiresAt == null || ExpiresAt > DateTimeOffset.UtcNow)`).
+  * `StatisticsAppService.GetMyOverviewStatsAsync` đang gọi `GetListByUserIdAsync(userId, 0, int.MaxValue)` kéo toàn bộ bản ghi `signed_documents` (bao gồm cả cột text `signature_value`) và danh sách `api_keys` lên RAM `.NET` chỉ để tính `Count` và `Sum`; đồng thời `apiKeys.Count(k => k.IsActive)` còn đếm nhầm cả API Key đã quá hạn `ExpiresAt`.
+  * **Giải pháp:** Thêm 2 hàm tổng hợp SQL trực tiếp (tuần tự trên scoped `DbContext`):
+    * `ISignedDocumentRepository.GetUserStatsAsync(string userId, CancellationToken)` trả về `SystemDocumentStats` (1 câu SQL `COUNT`/`SUM` giống `GetSystemStatsAsync`).
+    * `IApiKeyRepository.CountActiveByUserIdAsync(string userId, CancellationToken)` lọc `x.UserId == userId && x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now)`.
 * **Vấn đề 2 (Lộ metadata nội bộ trên endpoint `[AllowAnonymous]`):**
-  * `GET /api/v1/documents/code/{documentCode}` đang trả nguyên `SignedDocumentDto` chứa `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath` (key S3 nội bộ), `OriginalHash`, `SignedHash`.
-  * **Giải pháp:** Trả về DTO công khai rút gọn `PublicDocumentLookupDto` chỉ chứa thông tin tối thiểu an toàn (`DocumentCode`, `DocumentName`, `DocType`, `CreatedAt`, `TotalVerifyCount`), loại bỏ hoàn toàn mọi định danh nội bộ và đường dẫn S3. Đồng thời sửa `DocumentAppService` dòng 55 & 90 dùng `_currentUserService.IsAdmin` thay vì `IsInRole("Admin")`.
+  * `GET /api/v1/documents/code/{documentCode}` đang trả nguyên `SignedDocumentDto` chứa `Id`, `UserId`, `CertificateId`, `ApiKeyId`, `StoragePath`, `OriginalHash`, `SignedHash`.
+  * **Giải pháp:** Trả về DTO công khai rút gọn `PublicDocumentLookupDto` chỉ chứa `DocumentCode`, `DocumentName`, `DocType`, `CreatedAt`, `TotalVerifyCount`. Đồng thời thay `_currentUserService.IsInRole("Admin")` tại `DocumentAppService` dòng 55 & 90 thành `_currentUserService.IsAdmin` để đồng bộ với các service khác (`Admin` / `admin` / `sso-admin`).
 
 ---
 
@@ -33,8 +33,9 @@
 | Repositories Contract | `[MODIFY]` | `src/management/src/QuickSign.Domain/Repositories/ISignedDocumentRepository.cs`, `IApiKeyRepository.cs` | Thêm `GetUserStatsAsync(string userId, ...)` và `CountActiveByUserIdAsync(string userId, ...)` |
 | EF Core Repositories | `[MODIFY]` | `src/management/src/QuickSign.EntityFrameworkCore/Repositories/EfCoreSignedDocumentRepository.cs`, `EfCoreApiKeyRepository.cs` | Triển khai 2 truy vấn tổng hợp SQL `.AsNoTracking()` (không load entity lên RAM) |
 | Public DTO & Service Contract | `[NEW]` / `[MODIFY]` | `src/management/src/QuickSign.Application.Contracts/DTOs/Documents/PublicDocumentLookupDto.cs`, `Services/IDocumentAppService.cs` | Tạo `PublicDocumentLookupDto`; đổi kiểu trả về `IDocumentAppService.GetByCodeAsync` |
-| Application Services & Controller | `[MODIFY]` | `StatisticsAppService.cs`, `DocumentAppService.cs`, `DocumentsController.cs` | Dùng SQL aggregate trong `StatisticsAppService`; map `PublicDocumentLookupDto` trong `DocumentAppService.GetByCodeAsync`; đổi `IsInRole("Admin")` $\rightarrow$ `IsAdmin` |
-| Unit Tests & Docs | `[NEW]` / `[MODIFY]` | `QuickSign.Application.Tests/Documents/DocumentAppServiceTests.cs`, `Statistics/StatisticsAppServiceTests.cs`, `docs/quicksign_api_specification.md` | Test `GetMyOverviewStatsAsync` gọi SQL aggregate (không gọi `GetListByUserIdAsync`), test `GetByCodeAsync` không lộ trường nội bộ |
+| AutoMapper Profile | `[MODIFY]` | `src/management/src/QuickSign.Application/Mappings/QuickSignApplicationAutoMapperProfile.cs` | Thêm `CreateMap<SignedDocument, PublicDocumentLookupDto>()` |
+| Application Services & Controller | `[MODIFY]` | `StatisticsAppService.cs`, `DocumentAppService.cs`, `DocumentsController.cs` | Dùng SQL aggregate trong `StatisticsAppService`; trả `PublicDocumentLookupDto` trong `DocumentAppService.GetByCodeAsync` & `DocumentsController.GetByCodeAsync`; đổi `IsInRole("Admin")` $\rightarrow$ `IsAdmin` |
+| Unit Tests & Docs | `[NEW]` / `[MODIFY]` | `QuickSign.Application.Tests/Statistics/StatisticsAppServiceTests.cs`, `QuickSign.Application.Tests/Documents/DocumentAppServiceTests.cs`, `docs/quicksign_api_specification.md` | Test `GetMyOverviewStatsAsync` gọi SQL aggregate (không gọi `GetListByUserIdAsync`), test `GetByCodeAsync` trả `PublicDocumentLookupDto` và quyền `IsAdmin` trên `GetByIdAsync`/`GetVerificationHistoryAsync` |
 
 ---
 
@@ -44,7 +45,7 @@
 ---
 
 ## 5. Performance & Background Offloading
-* Giảm từ `O(N)` bộ nhớ RAM & mạng (tải toàn bộ cột `signed_documents` của user) xuống `O(1)` (1 dòng kết quả tổng hợp từ PostgreSQL).
+* Giảm từ `O(N)` bộ nhớ RAM & băng thông mạng (tải toàn bộ cột `signed_documents` và `api_keys` của user) xuống `O(1)` (1 dòng kết quả tổng hợp từ PostgreSQL).
 
 ---
 
@@ -52,8 +53,8 @@
 
 - [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
 - [ ] **Bước 1 (Repositories):** Bổ sung `GetUserStatsAsync` và `CountActiveByUserIdAsync` vào Domain Interfaces và EF Core Implementations.
-- [ ] **Bước 2 (DTO & Services):** Tạo `PublicDocumentLookupDto`, cập nhật `StatisticsAppService`, `DocumentAppService`, `DocumentsController`.
-- [ ] **Bước 3 (Testing & Docs):** Cập nhật/viết unit tests cho `StatisticsAppService` & `DocumentAppService`, cập nhật `docs/quicksign_api_specification.md`; chạy `dotnet build -c Release` & `dotnet test`.
+- [ ] **Bước 2 (DTO, Mapping & Services):** Tạo `PublicDocumentLookupDto`, cập nhật `QuickSignApplicationAutoMapperProfile`, `IDocumentAppService`, `StatisticsAppService`, `DocumentAppService`, `DocumentsController`.
+- [ ] **Bước 3 (Testing & Docs):** Viết unit tests cho `StatisticsAppService` & `DocumentAppService`, cập nhật `docs/quicksign_api_specification.md`; chạy `dotnet build -c Release -m:1 --no-restore -p:NuGetAudit=false` & `dotnet test`.
 - [ ] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển vào `docs/plans/archived/`.
 
 ---
@@ -62,6 +63,7 @@
 
 | Nhóm | Kịch Bản Kiểm Thử | Kết Quả Kỳ Vọng |
 | :--- | :--- | :--- |
-| **Happy Path** | User gọi `GET /api/v1/stats/overview` | Trả về đúng số liệu tổng hợp; `GetUserStatsAsync` và `CountActiveByUserIdAsync` được gọi đúng 1 lần; `GetListByUserIdAsync` gọi `0` lần |
+| **Happy Path** | User gọi `GET /api/v1/stats/overview` | Trả về đúng số liệu tổng hợp; `GetUserStatsAsync` và `CountActiveByUserIdAsync` được gọi 1 lần; `GetListByUserIdAsync` gọi `0` lần |
 | **Edge / Boundary** | User chưa ký văn bản nào gọi `GET /api/v1/stats/overview` | Trả về toàn bộ chỉ số bằng `0` không lỗi null |
-| **Security / Failure** | Khách ẩn danh gọi `GET /api/v1/documents/code/{code}` | Trả `200 OK` dạng `PublicDocumentLookupDto` — hoàn toàn không chứa `userId`, `certificateId`, `apiKeyId`, `storagePath` |
+| **Security / Failure** | Khách ẩn danh gọi `GET /api/v1/documents/code/{code}` | Trả `200 OK` dạng `PublicDocumentLookupDto` — chỉ gồm 5 trường công khai, không có `userId`, `certificateId`, `apiKeyId`, `storagePath` |
+| **Security / AuthZ** | Admin (có biến thể role `sso-admin` / `admin`) gọi `GetByIdAsync` / `GetVerificationHistoryAsync` cho văn bản của user khác | Được phép truy cập nhờ `_currentUserService.IsAdmin`; user thường vẫn bị chặn `403 FORBIDDEN_ACCESS` |
