@@ -1,5 +1,5 @@
 # KẾ HOẠCH TRIỂN KHAI (IMPLEMENTATION PLAN)
-## THỰC THI `ApiKey.ExpiresAt` (`API_KEY_EXPIRED`) & CẬP NHẬT BẤT ĐỒNG BỘ `ApiKey.LastUsedAt` TẠI GO CRYPTO ENGINE
+## THỰC THI `ApiKey.ExpiresAt` (`API_KEY_EXPIRED`) & CẬP NHẬT BẤT ĐỒNG BỘ `ApiKey.LastUsedAt`
 
 ---
 
@@ -7,21 +7,25 @@
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-27-FIX-4-APIKEY-EXPIRY-AND-LAST-USED`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-27-fix-4-apikey-expiry-and-last-used-at.md`
 * **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa sửa mã nguồn ứng dụng)*
-* **Mức Độ Ưu Tiên:** `HIGH` (Bảo mật vòng đời khóa tích hợp & nhật ký sử dụng)
+* **Mức Độ Ưu Tiên:** `HIGH` (Bảo mật vòng đời khóa tích hợp, độ chính xác KPI & nhật ký sử dụng)
 * **Phạm Vi Tác Động (Affected Layers):**
-  - `src/crypto-engine/` — Thêm `ExpiresAt *time.Time` vào `domain.ApiKeyCacheItem`, bổ sung phương thức `IsExpired(now time.Time) bool`, query cột `expires_at` trong `PgxDocumentRepository.GetApiKeyBySecretHash`, thêm `UpdateApiKeyLastUsedAt` vào `DocumentRepositoryPort` & `PgxDocumentRepository`, chặn API Key hết hạn bằng `401 API_KEY_EXPIRED` tại `AuthMiddleware` (`RequireAuth` & `OptionalAuth`), và chạy **Bounded Async Worker** cập nhật `api_keys.last_used_at` không chặn HTTP request (`AGENT.md` §5.1).
-  - `src/management/` — Bổ sung trường `expiresAt` vào payload Redis khi `ApiKeyAppService.CreateApiKeyAsync` warm cache.
+  - `src/crypto-engine/` — Thêm `ExpiresAt *time.Time` & `IsExpired(now time.Time) bool` vào `domain.ApiKeyCacheItem`; bổ sung cột `expires_at` trong `PgxDocumentRepository.GetApiKeyBySecretHash`; thêm `UpdateApiKeyLastUsedAt` vào `DocumentRepositoryPort` & `PgxDocumentRepository`; bảo vệ typed-nil receiver trong `RedisAuthCacheAdapter`; chặn API Key hết hạn bằng `401 API_KEY_EXPIRED` tại `AuthMiddleware.RequireAuth` (và bỏ qua ở `OptionalAuth` kèm kiểm tra scope `verify`); triển khai **Bounded Async Worker** có khóa đồng bộ chống race & throttle 60 giây cập nhật `api_keys.last_used_at` kèm `authMiddleware.Close()` khi graceful shutdown.
+  - `src/management/` — Bổ sung trường `expiresAt` vào JSON cache Redis trong `ApiKeyAppService.CreateApiKeyAsync`; chặn tạo khóa có `ExpiresAt` ở quá khứ tại `CreateApiKeyRequestValidator`; loại trừ khóa đã quá hạn trong `EfCoreApiKeyRepository.CountAllActiveAsync`.
+  - `src/web/` — Hiển thị đúng huy hiệu `Đã hết hạn` / `Expired` (`amber`) trên trang `/api-keys` khi khóa còn `isActive = true` nhưng đã quá `expiresAt`.
 
 ---
 
 ## 2. Phân Tích Vấn Đề & Giải Pháp
-* **Vấn đề:**
-  1. `GetApiKeyBySecretHash` không đọc cột `expires_at`, payload cache Redis không chứa `expiresAt`, và `AuthMiddleware` chưa kiểm tra hết hạn $\rightarrow$ API Key quá hạn vẫn ký/xác thực được bình thường.
-  2. Cột `api_keys.last_used_at` luôn là `NULL` nên UI trang `/api-keys` lúc nào cũng hiển thị *"Chưa sử dụng"*.
-* **Giải pháp:**
-  1. Đồng bộ trường `expiresAt` (`*time.Time` ISO-8601 / RFC3339) trên DB query, Redis JSON, và `domain.ApiKeyCacheItem`.
-  2. Trong `AuthMiddleware.RequireAuth`: sau khi kiểm tra `!item.IsActive` (`401 API_KEY_REVOKED`), kiểm tra `item.IsExpired(time.Now().UTC())` $\rightarrow$ trả `401 API_KEY_EXPIRED`. Trong `OptionalAuth`: bỏ qua key nếu đã hết hạn.
-  3. **Background Offloading (`AGENT.md` §5.1):** Tạo một bounded buffered channel (`chan string`, buffer `256`) + worker nền + throttle đơn giản trong RAM (ví dụ chỉ ghi DB tối đa 1 lần mỗi 60 giây cho cùng 1 `apiKeyId`) để cập nhật `UPDATE api_keys SET last_used_at = NOW() WHERE id = $1` mà không gây áp lực ghi PostgreSQL hay tăng độ trễ API ký/xác thực; thoát an toàn qua `Close()` khi shutdown.
+1. **Lỗ hổng bỏ qua `ExpiresAt` của API Key:**
+   * `PgxDocumentRepository.GetApiKeyBySecretHash` hiện chỉ `SELECT id, user_id, scopes, is_active`, payload Redis của `.NET` chưa có `expiresAt`, và `AuthMiddleware` chưa kiểm tra hạn dùng $\rightarrow$ API Key đã quá hạn vẫn ký số và xác thực được bình thường.
+   * **Giải pháp:** Đồng bộ `expiresAt` (`*time.Time` RFC3339 / ISO-8601) xuyên suốt PostgreSQL $\leftrightarrow$ Redis (`qs_key:{hash}`) $\leftrightarrow$ `domain.ApiKeyCacheItem`; trả `401 API_KEY_EXPIRED` tại `RequireAuth` và từ chối gắn danh tính tại `OptionalAuth`.
+2. **`LastUsedAt` luôn `NULL`:**
+   * Chưa có nơi nào ghi nhận thời điểm dùng khóa khi gọi Go Crypto Engine.
+   * **Giải pháp (`AGENT.md` §5.1):** Dùng **Bounded Buffered Channel** (`buffer 256`, 2 worker goroutines) kết hợp bộ lọc debounce `60s` theo `apiKeyId` trong RAM và câu lệnh SQL đơn điệu `UPDATE api_keys SET last_used_at = GREATEST(COALESCE(last_used_at, $2), $2) WHERE id = $1`. Toàn bộ thao tác gửi channel được bọc mutex cùng cờ `closed` để an toàn tuyệt đối dưới `go test -race` và không bao giờ chặn luồng HTTP.
+3. **Đồng bộ toàn diện `.NET`, Redis Degraded Mode & Web UI (phát hiện thêm khi khảo sát):**
+   * Bảo vệ `r == nil || r.client == nil` trong `redis_adapter.go` và `m.authCachePort != nil` trong `auth_middleware.go` để tránh panic typed-nil khi Redis mất kết nối lúc khởi động.
+   * Cập nhật `EfCoreApiKeyRepository.CountAllActiveAsync` loại trừ khóa quá hạn (`x.ExpiresAt == null || x.ExpiresAt > now`) để KPI Admin khớp thực tế, và thêm rule `ExpiresAt > UtcNow` vào `CreateApiKeyRequestValidator`.
+   * Cập nhật `api-keys-manager.tsx` hiển thị trạng thái `Đã hết hạn` / `Expired` thay vì báo xanh `Đang bật` cho các khóa đã quá hạn.
 
 ---
 
@@ -29,31 +33,37 @@
 
 | Thành Phần | Trạng Thái | File | Mô Tả Thay Đổi |
 | :--- | :---: | :--- | :--- |
-| `Go` Domain | `[MODIFY]` | `src/crypto-engine/internal/core/domain/verification.go` (hoặc file chứa `ApiKeyCacheItem`) | Thêm `ExpiresAt *time.Time` (`json:"expiresAt,omitempty"`) và helper `IsExpired(now time.Time) bool` |
-| `Go` Outbound Port & Postgres | `[MODIFY]` | `src/crypto-engine/internal/core/ports/outbound.go`, `src/crypto-engine/internal/adapters/outbound/postgres/pgx_repository.go` | Bổ sung `expires_at` vào `SELECT` của `GetApiKeyBySecretHash`; thêm `UpdateApiKeyLastUsedAt(ctx context.Context, apiKeyId string, usedAt time.Time) error` |
-| `Go` Middleware & Main | `[MODIFY]` | `src/crypto-engine/internal/adapters/inbound/http/auth_middleware.go`, `src/crypto-engine/cmd/server/main.go` | Kiểm tra `item.IsExpired(...)` trả `401 API_KEY_EXPIRED` (và bỏ qua ở `OptionalAuth`); đẩy `item.ID` vào bounded async worker (kèm throttle 60s) để cập nhật `last_used_at`; gọi `authMiddleware.Close()` khi graceful shutdown |
-| `.NET` Cache Payload | `[MODIFY]` | `src/management/src/QuickSign.Application/Services/ApiKeyAppService.cs` | Bổ sung `expiresAt = apiKey.ExpiresAt` vào JSON cache Redis |
-| Unit Tests | `[MODIFY]` | `src/crypto-engine/tests/unit/auth_middleware_test.go`, `src/crypto-engine/tests/unit/signing_service_test.go` | Thêm mock `UpdateApiKeyLastUsedAt`, test API Key hết hạn trả `401 API_KEY_EXPIRED`, API Key còn hạn gọi cập nhật `last_used_at` bất đồng bộ |
+| `Go` Domain | `[MODIFY]` | `src/crypto-engine/internal/core/domain/verification.go` | Thêm `ExpiresAt *time.Time` (`json:"expiresAt,omitempty"`) và `IsExpired(now time.Time) bool` vào `ApiKeyCacheItem` |
+| `Go` Outbound Port | `[MODIFY]` | `src/crypto-engine/internal/core/ports/outbound.go` | Thêm `UpdateApiKeyLastUsedAt(ctx context.Context, apiKeyId string, usedAt time.Time) error` vào `DocumentRepositoryPort` |
+| `Go` Postgres Adapter | `[MODIFY]` | `src/crypto-engine/internal/adapters/outbound/postgres/pgx_repository.go` | Đọc thêm `expires_at` trong `GetApiKeyBySecretHash`; triển khai `UpdateApiKeyLastUsedAt` bằng `GREATEST(COALESCE(...))` |
+| `Go` Redis Adapter | `[MODIFY]` | `src/crypto-engine/internal/adapters/outbound/redis/redis_adapter.go` | Bổ sung kiểm tra `r == nil` tránh typed-nil panic khi chạy ở chế độ không có Redis |
+| `Go` Auth Middleware & Main | `[MODIFY]` | `src/crypto-engine/internal/adapters/inbound/http/auth_middleware.go`, `src/crypto-engine/cmd/server/main.go` | Kiểm tra `IsExpired` (`401 API_KEY_EXPIRED`), warm cache & kiểm tra scope `verify` trong `OptionalAuth`, worker nền ghi `last_used_at` (throttle 60s) + `Close()` khi shutdown |
+| `.NET` App Service, Validator & Repo | `[MODIFY]` | `src/management/src/QuickSign.Application/Services/ApiKeyAppService.cs`, `src/management/src/QuickSign.Application/Validators/CreateApiKeyRequestValidator.cs`, `src/management/src/QuickSign.EntityFrameworkCore/Repositories/EfCoreApiKeyRepository.cs` | Ghi `expiresAt` vào Redis cache; validate `ExpiresAt > UtcNow`; lọc `ExpiresAt == null \|\| ExpiresAt > now` khi đếm active API keys |
+| `Next.js` UI & Locales | `[MODIFY]` | `src/web/src/features/api-keys/components/api-keys-manager.tsx`, `src/web/src/locales/vi/dashboard.json`, `src/web/src/locales/en/dashboard.json` | Hiển thị badge `statusExpired` (`amber`) cho khóa quá hạn và chặn chọn ngày quá khứ trên form tạo khóa |
+| Automated Tests | `[MODIFY]` | `src/crypto-engine/tests/unit/auth_middleware_test.go`, `src/crypto-engine/tests/unit/signing_service_test.go`, `src/crypto-engine/tests/integration/http_signing_verification_integration_test.go`, `src/management/test/QuickSign.Application.Tests/ApiKeys/ApiKeyAppServiceTests.cs` | Cập nhật mock `DocumentRepositoryPort`, bổ sung unit tests cho `API_KEY_EXPIRED`, `OptionalAuth`, throttle `last_used_at`, và JSON `expiresAt` từ `.NET` |
 
 ---
 
 ## 4. Error Codes Impact
-* Không thêm mã lỗi mới. Thực thi đúng mã lỗi `API_KEY_EXPIRED` (`401`) đã đăng ký sẵn tại `docs/error_codes.md` và `src/web/src/locales/{vi,en}/errors.json`.
+* Không phát sinh mã lỗi mới. Thực thi mã lỗi `API_KEY_EXPIRED` (`401`) đã đăng ký sẵn trong `docs/error_codes.md` và `src/web/src/locales/{vi,en}/errors.json`.
 
 ---
 
 ## 5. Performance & Background Offloading
-* Tuân thủ chặt `AGENT.md` §5.1: `UpdateApiKeyLastUsedAt` chạy hoàn toàn bất đồng bộ qua bounded channel (`buffer 256`, drop-on-full non-blocking) kèm debounce 60 giây theo `apiKeyId` để tránh bão `UPDATE` khi hệ thống đối tác gọi hàng trăm request/giây bằng cùng 1 API Key.
+* Tuân thủ `AGENT.md` §5.1:
+  * Luồng xác thực API Key đọc Redis `O(1)` (`qs_key:{hash}`); chỉ truy vấn PostgreSQL khi cache miss.
+  * Thao tác ghi `api_keys.last_used_at` được đẩy sang **Bounded Worker Pool** (`buffer = 256`, non-blocking drop nếu đầy) kèm debounce `60 giây` cho mỗi `apiKeyId` (tự dọn bảng nhớ tạm khi vượt `2048` mục để giới hạn RAM), giảm >99% tải ghi DB dưới lưu lượng cao.
 
 ---
 
 ## 6. Execution Checklist
 
 - [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (`Go` Domain, Port & Postgres):** Thêm `ExpiresAt` + `IsExpired` vào `ApiKeyCacheItem`; cập nhật `GetApiKeyBySecretHash` và thêm `UpdateApiKeyLastUsedAt`.
-- [ ] **Bước 2 (`Go` Middleware & `.NET` Cache):** Thực thi check `API_KEY_EXPIRED` và bounded async worker ghi `last_used_at` tại `auth_middleware.go` + `main.go`; bổ sung `expiresAt` vào `ApiKeyAppService.cs`.
-- [ ] **Bước 3 (Testing):** Viết unit tests cho key hết hạn, key không đặt hạn (`ExpiresAt == nil`), và xác minh cập nhật `last_used_at`; chạy `go vet ./...`, `go test -v -race ./...`, và `dotnet test`.
-- [ ] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển vào `docs/plans/archived/`.
+- [ ] **Bước 1 (`Go` Domain, Port, Postgres & Redis):** Bổ sung `ExpiresAt`/`IsExpired`, cập nhật `GetApiKeyBySecretHash`, thêm `UpdateApiKeyLastUsedAt`, và thêm nil-guard cho `RedisAuthCacheAdapter`.
+- [ ] **Bước 2 (`Go` Middleware & Main):** Thực thi `401 API_KEY_EXPIRED`, chuẩn hóa `OptionalAuth`, cài đặt bounded async worker + throttle 60s + `Close()` tại `auth_middleware.go` và gọi `authMiddleware.Close()` trong `main.go`.
+- [ ] **Bước 3 (`.NET` & `Next.js`):** Thêm `expiresAt` vào payload Redis ở `ApiKeyAppService.cs`, thêm rule `ExpiresAt > UtcNow` ở `CreateApiKeyRequestValidator.cs`, cập nhật `EfCoreApiKeyRepository.CountAllActiveAsync`, và hiển thị badge `statusExpired` trên `/api-keys`.
+- [ ] **Bước 4 (Testing):** Cập nhật test mocks và viết unit tests mới trên cả `Go` và `.NET`; chạy `go vet ./...`, `go test ./...`, `dotnet build` & `dotnet test`, `npx tsc --noEmit` & `npm run test`.
+- [ ] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và lưu trữ vào `docs/plans/archived/`.
 
 ---
 
@@ -61,7 +71,8 @@
 
 | Nhóm | Kịch Bản Kiểm Thử | Kết Quả Kỳ Vọng |
 | :--- | :--- | :--- |
-| **Happy Path** | API Key còn hạn (`ExpiresAt` ở tương lai hoặc `nil`) gọi `RequireAuth("sign")` | Cho phép đi tiếp (`200 OK`) và kích hoạt cập nhật `last_used_at` bất đồng bộ |
-| **Security / Failure** | API Key có `ExpiresAt` ở quá khứ gọi `RequireAuth` | Trả `401 API_KEY_EXPIRED`, không cập nhật `last_used_at` |
-| **Edge / Boundary** | API Key đã hết hạn gửi kèm vào `OptionalAuth` | Bỏ qua key, không gắn `UserIDContextKey` / `ApiKeyIDContextKey` |
-| **Edge / Boundary** | Gọi 10 request liên tiếp trong 1 giây bằng cùng 1 API Key | Chỉ thực thi 1 lần `UPDATE last_used_at` nhờ throttle 60s, không block HTTP |
+| **Happy Path** | API Key còn hạn (`ExpiresAt` ở tương lai hoặc `nil`) gọi `RequireAuth("sign")` | Trả `200 OK`, gắn `UserIDContextKey` + `ApiKeyIDContextKey`, và worker nền cập nhật `last_used_at` |
+| **Security / Failure** | API Key có `ExpiresAt <= UtcNow` gọi `RequireAuth("sign")` | Chặn ngay với `401 API_KEY_EXPIRED`, không gọi handler, không cập nhật `last_used_at` |
+| **Edge / Boundary** | API Key hết hạn hoặc thiếu quyền `verify` gửi vào `OptionalAuth` (`/api/v1/verify/file`) | Bỏ qua khóa (xử lý ẩn danh), không gắn `ApiKeyIDContextKey`, không cập nhật `last_used_at` |
+| **Performance / Concurrency** | Gửi 20 request liên tiếp trong 1 giây bằng cùng 1 API Key rồi gọi `mw.Close()` | Chỉ thực thi đúng `1` lần `UpdateApiKeyLastUsedAt` nhờ throttle 60s; không phát sinh data race |
+| **Cross-Service Sync** | `.NET` tạo khóa có `ExpiresAt` và khóa `ExpiresAt = null`, ghi JSON vào Redis | Payload chứa `expiresAt` chuẩn ISO-8601/null; Go unmarshal chính xác sang `*time.Time` |
