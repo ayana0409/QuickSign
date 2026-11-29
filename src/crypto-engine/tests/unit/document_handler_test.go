@@ -160,3 +160,62 @@ func TestDocumentHandler_S3Outage_Returns503(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.Contains(t, rec.Body.String(), "SERVICE_UNAVAILABLE")
 }
+
+func TestDocumentHandler_DownloadPdf_SanitizesAndEncodesUtf8Filename(t *testing.T) {
+	tests := []struct {
+		name            string
+		docName         string
+		expectedContain string
+		forbiddenSubstr string
+	}{
+		{
+			name:            "Vietnamese filename with uppercase .PDF extension",
+			docName:         "Hợp đồng_2026.PDF",
+			expectedContain: "filename*=UTF-8''H%E1%BB%A3p%20%C4%91%E1%BB%93ng_2026_signed.pdf",
+			forbiddenSubstr: ".PDF",
+		},
+		{
+			name:            "header injection and path traversal stripped",
+			docName:         `../../secret"; filename="evil.exe` + "\r\n.pdf",
+			expectedContain: `filename="secret filename=evil.exe_signed.pdf"`,
+			forbiddenSubstr: "..",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := NewMockDocumentRepository()
+			storage := newMockS3Storage()
+
+			const userId = "user-owner"
+			const docId = "doc-fn-1"
+			const docCode = "DOC-2026-FN00001"
+			key, err := storage.SaveSignedDocument(context.Background(), userId, docCode, []byte("%PDF-1.7"))
+			require.NoError(t, err)
+
+			repo.SignedDocuments[docCode] = &domain.SignedDocumentEntity{
+				ID:           docId,
+				UserID:       userId,
+				DocumentCode: docCode,
+				DocumentName: tc.docName,
+				DocType:      domain.DocumentTypePdf,
+				StoragePath:  &key,
+			}
+
+			handler := httpAdapter.NewDocumentHandler(repo, storage)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/documents/"+docId+"/download", nil)
+			req.SetPathValue("id", docId)
+			req = req.WithContext(context.WithValue(req.Context(), httpAdapter.UserIDContextKey, userId))
+
+			rec := httptest.NewRecorder()
+			handler.HandleDownloadDocument(rec, req)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			cd := rec.Header().Get("Content-Disposition")
+			assert.Contains(t, cd, tc.expectedContain)
+			assert.NotContains(t, cd, tc.forbiddenSubstr)
+			assert.NotContains(t, cd, "\r")
+			assert.NotContains(t, cd, "\n")
+		})
+	}
+}

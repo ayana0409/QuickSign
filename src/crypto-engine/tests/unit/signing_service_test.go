@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"sync"
 	"testing"
@@ -559,4 +560,142 @@ func TestSigningService_SignPdf_AppearanceMergePrecedence(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, domain.MarginEdgeRight, mockPdf.LastAppearance.Margin.Edge)
+}
+
+type flakyS3Storage struct {
+	mu           sync.Mutex
+	saveFailures int
+	saveCalls    int
+	deletedPaths []string
+	savedObjects map[string][]byte
+}
+
+func newFlakyS3Storage(saveFailures int) *flakyS3Storage {
+	return &flakyS3Storage{
+		saveFailures: saveFailures,
+		savedObjects: make(map[string][]byte),
+	}
+}
+
+func (f *flakyS3Storage) SaveSignedDocument(_ context.Context, userId, docCode string, content []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saveCalls++
+	if f.saveCalls <= f.saveFailures {
+		return "", errors.New("transient S3 503 error")
+	}
+	key := "quicksign/signed/" + userId + "/" + docCode + ".pdf"
+	f.savedObjects[key] = append([]byte(nil), content...)
+	return key, nil
+}
+
+func (f *flakyS3Storage) ReadSignedDocument(_ context.Context, storagePath string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if b, ok := f.savedObjects[storagePath]; ok {
+		return b, nil
+	}
+	return nil, domain.ErrDocumentNotFound
+}
+
+func (f *flakyS3Storage) DeleteSignedDocument(_ context.Context, storagePath string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletedPaths = append(f.deletedPaths, storagePath)
+	delete(f.savedObjects, storagePath)
+	return nil
+}
+
+type failingStoragePathRepo struct {
+	*MockDocumentRepository
+}
+
+func (r *failingStoragePathRepo) UpdateDocumentStoragePath(_ context.Context, _, _ string) error {
+	return errors.New("db connection timeout")
+}
+
+func TestSigningService_S3UploadRetriesAndCompensatingDelete(t *testing.T) {
+	certPEM, keyPEM := generateTestCertAndKey(t)
+	const userId = "user-s3-retry"
+	const certId = "cert-s3-retry"
+	vaultPath := "quicksign/users/" + userId + "/keys/" + certId
+
+	t.Run("retries transient S3 failures and succeeds on 3rd attempt", func(t *testing.T) {
+		mockVault := newMockVaultKeyStore()
+		_ = mockVault.StorePrivateKey(context.Background(), vaultPath, []byte(keyPEM))
+		mockRepo := NewMockDocumentRepository()
+		mockRepo.Certificates[certId] = &domain.CertificateEntity{
+			ID:           certId,
+			UserID:       userId,
+			SubjectName:  "Retry Signer",
+			Algorithm:    domain.AlgorithmRSA2048,
+			PublicKeyPEM: certPEM,
+			VaultKeyPath: vaultPath,
+			Status:       "ACTIVE",
+			IsDefault:    true,
+			NeverExpires: true,
+		}
+
+		s3 := newFlakyS3Storage(2) // fail twice, succeed on 3rd attempt
+		svc, err := services.NewSigningService(mockVault, mockRepo, &MockPdfCryptoPort{}, &MockJwsCryptoPort{}, "http://localhost")
+		require.NoError(t, err)
+		svc.SetUploadRetryBackoffs([]time.Duration{time.Millisecond, time.Millisecond, time.Millisecond})
+		svc.EnableStorage(s3, 1)
+
+		out, err := svc.SignPdf(context.Background(), domain.SignPdfInput{
+			FileContent: []byte("%PDF-1.7\nbody\n"),
+			FileName:    "retry.pdf",
+			UserID:      userId,
+		})
+		require.NoError(t, err)
+		svc.Close()
+
+		s3.mu.Lock()
+		assert.Equal(t, 3, s3.saveCalls)
+		assert.Empty(t, s3.deletedPaths)
+		s3.mu.Unlock()
+
+		doc, err := mockRepo.GetSignedDocumentByCode(context.Background(), out.DocumentCode)
+		require.NoError(t, err)
+		require.NotNil(t, doc.StoragePath)
+		assert.Contains(t, *doc.StoragePath, out.DocumentCode)
+	})
+
+	t.Run("deletes S3 object when UpdateDocumentStoragePath fails all retries", func(t *testing.T) {
+		mockVault := newMockVaultKeyStore()
+		_ = mockVault.StorePrivateKey(context.Background(), vaultPath, []byte(keyPEM))
+		baseRepo := NewMockDocumentRepository()
+		baseRepo.Certificates[certId] = &domain.CertificateEntity{
+			ID:           certId,
+			UserID:       userId,
+			SubjectName:  "Compensate Signer",
+			Algorithm:    domain.AlgorithmRSA2048,
+			PublicKeyPEM: certPEM,
+			VaultKeyPath: vaultPath,
+			Status:       "ACTIVE",
+			IsDefault:    true,
+			NeverExpires: true,
+		}
+		failingRepo := &failingStoragePathRepo{MockDocumentRepository: baseRepo}
+
+		s3 := newFlakyS3Storage(0)
+		svc, err := services.NewSigningService(mockVault, failingRepo, &MockPdfCryptoPort{}, &MockJwsCryptoPort{}, "http://localhost")
+		require.NoError(t, err)
+		svc.SetUploadRetryBackoffs([]time.Duration{time.Millisecond, time.Millisecond, time.Millisecond})
+		svc.EnableStorage(s3, 1)
+
+		out, err := svc.SignPdf(context.Background(), domain.SignPdfInput{
+			FileContent: []byte("%PDF-1.7\nbody\n"),
+			FileName:    "orphan.pdf",
+			UserID:      userId,
+		})
+		require.NoError(t, err)
+		svc.Close()
+
+		s3.mu.Lock()
+		require.Len(t, s3.deletedPaths, 1)
+		assert.Contains(t, s3.deletedPaths[0], out.DocumentCode)
+		assert.Empty(t, s3.savedObjects)
+		s3.mu.Unlock()
+	})
 }

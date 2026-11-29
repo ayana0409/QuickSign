@@ -32,8 +32,9 @@ type Config struct {
 	S3KeyPrefix     string
 	S3AccessKey     string
 	S3SecretKey     string
-	S3UseSSL        bool
-	S3PathStyle     bool
+	S3UseSSL          bool
+	S3PathStyle       bool
+	TrustedProxyCIDRs []string
 }
 
 // LoadConfig reads configuration from .env (if present) and environment variables.
@@ -74,8 +75,9 @@ func LoadConfig() (*Config, error) {
 		S3KeyPrefix:     getEnv("S3_KEY_PREFIX", "quicksign/signed"),
 		S3AccessKey:     getEnv("S3_ACCESS_KEY", ""),
 		S3SecretKey:     getEnv("S3_SECRET_KEY", ""),
-		S3UseSSL:        getEnvBool("S3_USE_SSL", strings.HasPrefix(strings.ToLower(getEnv("S3_ENDPOINT", "")), "https://")),
-		S3PathStyle:     getEnvBool("S3_PATH_STYLE", true),
+		S3UseSSL:          getEnvBool("S3_USE_SSL", strings.HasPrefix(strings.ToLower(getEnv("S3_ENDPOINT", "")), "https://")),
+		S3PathStyle:       getEnvBool("S3_PATH_STYLE", true),
+		TrustedProxyCIDRs: parseCSV(getEnv("TRUSTED_PROXY_CIDRS", "")),
 	}
 
 	return cfg, nil
@@ -137,4 +139,18 @@ func getEnvBool(key string, defaultVal bool) bool {
 		return defaultVal
 	}
 	return parsed
+}
+
+func parseCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

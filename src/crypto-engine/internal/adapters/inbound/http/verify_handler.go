@@ -20,6 +20,7 @@ type verifyJwsRequest struct {
 // VerifyHandler handles HTTP verification and public QR lookup endpoints.
 type VerifyHandler struct {
 	verifyUseCase ports.DocumentVerificationUseCase
+	ipExtractor   *ClientIPExtractor
 }
 
 // NewVerifyHandler constructs a new VerifyHandler.
@@ -27,6 +28,11 @@ func NewVerifyHandler(verifyUseCase ports.DocumentVerificationUseCase) *VerifyHa
 	return &VerifyHandler{
 		verifyUseCase: verifyUseCase,
 	}
+}
+
+// SetIPExtractor configures trusted proxy CIDR resolution for client IP extraction.
+func (h *VerifyHandler) SetIPExtractor(extractor *ClientIPExtractor) {
+	h.ipExtractor = extractor
 }
 
 // HandleVerifyFile processes POST /api/v1/verify/file.
@@ -59,15 +65,22 @@ func (h *VerifyHandler) HandleVerifyFile(w http.ResponseWriter, r *http.Request)
 		apiKeyIdPtr = &apiKeyId
 	}
 
-	verifierIP := extractClientIP(r)
+	verifierIP := h.ipExtractor.Extract(r)
 	userAgent := r.UserAgent()
+
+	// Enforce 25 MB upload limit (+ multipart overhead) at socket read level to prevent OOM DoS
+	r.Body = http.MaxBytesReader(w, r.Body, MaxUploadRequestBytes)
 
 	var fileBytes []byte
 	var fileName string
 
 	contentType := r.Header.Get("Content-Type")
 	if strings.HasPrefix(contentType, "multipart/form-data") {
-		if err := r.ParseMultipartForm(25 << 20); err != nil {
+		if err := r.ParseMultipartForm(MaxPdfUploadBytes); err != nil {
+			if isRequestTooLargeError(err) {
+				WriteError(w, http.StatusRequestEntityTooLarge, "INVALID_PAYLOAD", "Verification payload exceeds the 25 MB maximum size limit.", nil)
+				return
+			}
 			WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Failed to parse multipart verification payload.", nil)
 			return
 		}
@@ -87,7 +100,15 @@ func (h *VerifyHandler) HandleVerifyFile(w http.ResponseWriter, r *http.Request)
 	} else {
 		// Read raw body (e.g. text/plain or application/json containing JWS)
 		bodyBytes, err := io.ReadAll(r.Body)
-		if err != nil || len(bodyBytes) == 0 {
+		if err != nil {
+			if isRequestTooLargeError(err) {
+				WriteError(w, http.StatusRequestEntityTooLarge, "INVALID_PAYLOAD", "Verification payload exceeds the 25 MB maximum size limit.", nil)
+				return
+			}
+			WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Unable to read verification payload.", nil)
+			return
+		}
+		if len(bodyBytes) == 0 {
 			WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Verification payload cannot be empty.", nil)
 			return
 		}
@@ -145,7 +166,7 @@ func (h *VerifyHandler) HandleVerifyByCode(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	verifierIP := extractClientIP(r)
+	verifierIP := h.ipExtractor.Extract(r)
 	userAgent := r.UserAgent()
 
 	result, err := h.verifyUseCase.VerifyByCode(r.Context(), documentCode, verifierIP, userAgent)
@@ -161,21 +182,4 @@ func (h *VerifyHandler) HandleVerifyByCode(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(result)
-}
-
-func extractClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 && strings.TrimSpace(parts[0]) != "" {
-			return strings.TrimSpace(parts[0])
-		}
-	}
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return strings.TrimSpace(xri)
-	}
-	idx := strings.LastIndex(r.RemoteAddr, ":")
-	if idx > 0 {
-		return r.RemoteAddr[:idx]
-	}
-	return r.RemoteAddr
 }

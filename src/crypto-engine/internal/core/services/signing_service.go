@@ -22,6 +22,17 @@ import (
 	"quicksign/crypto-engine/pkg/memguard"
 )
 
+const (
+	defaultUploadQueueSize   = 64
+	defaultUploadEnqueueWait = 2 * time.Second
+)
+
+var defaultUploadRetryBackoffs = []time.Duration{
+	500 * time.Millisecond,
+	1500 * time.Millisecond,
+	3000 * time.Millisecond,
+}
+
 type storageUploadTask struct {
 	docID   string
 	userID  string
@@ -38,9 +49,10 @@ type SigningService struct {
 	storagePort  ports.DocumentStoragePort
 	webPortalURL string
 
-	uploadQueue chan storageUploadTask
-	uploadWg    sync.WaitGroup
-	closeOnce   sync.Once
+	uploadQueue   chan storageUploadTask
+	uploadWg      sync.WaitGroup
+	closeOnce     sync.Once
+	retryBackoffs []time.Duration
 }
 
 // EnableStorage attaches an S3 storage adapter and starts a bounded background worker pool
@@ -50,15 +62,22 @@ func (s *SigningService) EnableStorage(storagePort ports.DocumentStoragePort, wo
 		return
 	}
 	if workerCount <= 0 {
-		workerCount = 2
+		workerCount = 4
 	}
 
 	s.storagePort = storagePort
-	s.uploadQueue = make(chan storageUploadTask, 64)
+	s.uploadQueue = make(chan storageUploadTask, defaultUploadQueueSize)
 
 	for range workerCount {
 		s.uploadWg.Add(1)
 		go s.runUploadWorker()
+	}
+}
+
+// SetUploadRetryBackoffs overrides the retry backoff schedule for deterministic unit testing.
+func (s *SigningService) SetUploadRetryBackoffs(backoffs []time.Duration) {
+	if len(backoffs) > 0 {
+		s.retryBackoffs = append([]time.Duration(nil), backoffs...)
 	}
 }
 
@@ -74,20 +93,61 @@ func (s *SigningService) Close() {
 
 func (s *SigningService) runUploadWorker() {
 	defer s.uploadWg.Done()
+	backoffs := s.retryBackoffs
+	if len(backoffs) == 0 {
+		backoffs = defaultUploadRetryBackoffs
+	}
+
 	for task := range s.uploadQueue {
-		uploadCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		objectKey, err := s.storagePort.SaveSignedDocument(uploadCtx, task.userID, task.docCode, task.content)
-		if err != nil {
-			log.Printf("[WARN] Background S3 upload failed for document '%s': %v", task.docCode, err)
-			cancel()
+		var objectKey string
+		uploadErr := executeWithRetry(backoffs, func() error {
+			uploadCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+
+			key, err := s.storagePort.SaveSignedDocument(uploadCtx, task.userID, task.docCode, task.content)
+			if err == nil {
+				objectKey = key
+			}
+			return err
+		})
+		if uploadErr != nil {
+			log.Printf("[ERROR] Background S3 upload failed permanently after retries for docId=%s docCode=%s: %v", task.docID, task.docCode, uploadErr)
 			continue
 		}
 
-		if err := s.repoPort.UpdateDocumentStoragePath(uploadCtx, task.docID, objectKey); err != nil {
-			log.Printf("[WARN] Failed to update storage_path for document '%s': %v", task.docCode, err)
+		dbErr := executeWithRetry(backoffs, func() error {
+			dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			return s.repoPort.UpdateDocumentStoragePath(dbCtx, task.docID, objectKey)
+		})
+		if dbErr != nil {
+			// Best-effort compensating delete to prevent orphaned S3 objects when DB update fails permanently.
+			compCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if delErr := s.storagePort.DeleteSignedDocument(compCtx, objectKey); delErr != nil {
+				log.Printf("[ERROR] Failed to update storage_path AND failed compensating S3 delete for docId=%s docCode=%s objectKey=%s: dbErr=%v delErr=%v",
+					task.docID, task.docCode, objectKey, dbErr, delErr)
+			} else {
+				log.Printf("[ERROR] Failed to update storage_path for docId=%s docCode=%s; rolled back S3 object=%s: %v",
+					task.docID, task.docCode, objectKey, dbErr)
+			}
+			cancel()
 		}
-		cancel()
 	}
+}
+
+func executeWithRetry(backoffs []time.Duration, op func() error) error {
+	var lastErr error
+	for attempt := 0; attempt <= len(backoffs); attempt++ {
+		if err := op(); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		if attempt < len(backoffs) {
+			time.Sleep(backoffs[attempt])
+		}
+	}
+	return lastErr
 }
 
 // NewSigningService constructs a new SigningService instance.
@@ -112,11 +172,12 @@ func NewSigningService(
 	}
 
 	return &SigningService{
-		vaultPort:  vaultPort,
-		repoPort:   repoPort,
-		pdfPort:      pdfPort,
-		jwsPort:      jwsPort,
-		webPortalURL: strings.TrimRight(webPortalURL, "/"),
+		vaultPort:     vaultPort,
+		repoPort:      repoPort,
+		pdfPort:       pdfPort,
+		jwsPort:       jwsPort,
+		webPortalURL:  strings.TrimRight(webPortalURL, "/"),
+		retryBackoffs: append([]time.Duration(nil), defaultUploadRetryBackoffs...),
 	}, nil
 }
 
@@ -219,10 +280,11 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 		return nil, fmt.Errorf("failed to save signed document record: %w", err)
 	}
 
-	// Offload S3 upload to bounded background worker pool so signing response stays fast.
+	// Offload S3 upload to bounded background worker pool with short bounded wait so transient spikes don't drop files.
 	if s.storagePort != nil && s.uploadQueue != nil {
 		contentCopy := make([]byte, len(signedBytes))
 		copy(contentCopy, signedBytes)
+		timer := time.NewTimer(defaultUploadEnqueueWait)
 		select {
 		case s.uploadQueue <- storageUploadTask{
 			docID:   docEntity.ID,
@@ -230,8 +292,10 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 			docCode: docCode,
 			content: contentCopy,
 		}:
-		default:
-			log.Printf("[WARN] S3 upload queue full; skipping persistence for document '%s'", docCode)
+			timer.Stop()
+		case <-timer.C:
+			log.Printf("[ERROR] S3 upload queue saturated after %s; skipping persistence for docId=%s docCode=%s",
+				defaultUploadEnqueueWait, docEntity.ID, docCode)
 		}
 	}
 

@@ -184,7 +184,7 @@ func main() {
 			log.Fatalf("[FATAL] Failed to initialize SigningService: %v", err)
 		}
 		if s3Adapter != nil {
-			signingService.EnableStorage(s3Adapter, 2)
+			signingService.EnableStorage(s3Adapter, 4)
 		}
 
 		verifyService, err := services.NewVerificationService(pgRepo, authCache, padesAdapter, jwsAdapter)
@@ -219,6 +219,11 @@ func main() {
 		authMiddleware = httpAdapter.NewAuthMiddleware(pgRepo, authCache, jwtVerifier)
 		signHandler := httpAdapter.NewSignHandler(signingService)
 		verifyHandler := httpAdapter.NewVerifyHandler(verifyService)
+		if ipExtractor, ipErr := httpAdapter.NewClientIPExtractor(cfg.TrustedProxyCIDRs); ipErr != nil {
+			log.Fatalf("[FATAL] Invalid TRUSTED_PROXY_CIDRS configuration: %v", ipErr)
+		} else {
+			verifyHandler.SetIPExtractor(ipExtractor)
+		}
 		documentHandler := httpAdapter.NewDocumentHandler(pgRepo, s3Adapter)
 
 		router := httpAdapter.NewRouter(httpAdapter.RouterConfig{

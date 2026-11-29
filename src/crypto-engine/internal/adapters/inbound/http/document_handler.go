@@ -2,7 +2,6 @@ package http
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -54,9 +53,8 @@ func (h *DocumentHandler) HandleDownloadDocument(w http.ResponseWriter, r *http.
 	}
 
 	if doc.DocType == domain.DocumentTypeJson {
-		fileName := fmt.Sprintf("%s.jws", doc.DocumentCode)
 		w.Header().Set("Content-Type", "application/jose; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
+		w.Header().Set("Content-Disposition", buildAttachmentContentDisposition(doc.DocumentCode, doc.DocumentCode, "", ".jws"))
 		w.Header().Set("X-Document-Code", doc.DocumentCode)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(doc.SignatureValue))
@@ -78,14 +76,8 @@ func (h *DocumentHandler) HandleDownloadDocument(w http.ResponseWriter, r *http.
 		return
 	}
 
-	baseName := strings.TrimSuffix(doc.DocumentName, ".pdf")
-	if strings.TrimSpace(baseName) == "" {
-		baseName = doc.DocumentCode
-	}
-	signedFileName := fmt.Sprintf("%s_signed.pdf", baseName)
-
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", signedFileName))
+	w.Header().Set("Content-Disposition", buildAttachmentContentDisposition(doc.DocumentName, doc.DocumentCode, "_signed", ".pdf"))
 	w.Header().Set("X-Document-Code", doc.DocumentCode)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(pdfBytes)

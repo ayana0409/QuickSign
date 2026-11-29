@@ -54,8 +54,13 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 25MB max memory for multipart file upload
-	if err := r.ParseMultipartForm(25 << 20); err != nil {
+	// Enforce 25 MB upload limit (+ multipart overhead) at socket read level to prevent OOM DoS
+	r.Body = http.MaxBytesReader(w, r.Body, MaxUploadRequestBytes)
+	if err := r.ParseMultipartForm(MaxPdfUploadBytes); err != nil {
+		if isRequestTooLargeError(err) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "INVALID_PAYLOAD", "Uploaded PDF exceeds the 25 MB maximum size limit.", nil)
+			return
+		}
 		WriteError(w, http.StatusBadRequest, "INVALID_PDF_FORMAT", "Failed to parse multipart/form-data payload.", nil)
 		return
 	}
@@ -114,15 +119,8 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Prepare attachment filename
-	baseName := strings.TrimSuffix(header.Filename, ".pdf")
-	if baseName == "" {
-		baseName = "document"
-	}
-	signedFileName := fmt.Sprintf("%s_signed.pdf", baseName)
-
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", signedFileName))
+	w.Header().Set("Content-Disposition", buildAttachmentContentDisposition(header.Filename, output.DocumentCode, "_signed", ".pdf"))
 	w.Header().Set("X-Document-Code", output.DocumentCode)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(output.SignedBytes)
