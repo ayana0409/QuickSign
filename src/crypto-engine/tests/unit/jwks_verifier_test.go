@@ -341,3 +341,47 @@ func TestJwksJwtVerifier_SsoUnavailable_FailsClosed(t *testing.T) {
 	_, err = verifier.VerifyAccessToken(context.Background(), token)
 	assert.ErrorIs(t, err, domain.ErrJwksUnavailable)
 }
+
+func TestJwksJwtVerifier_UpgradesHttpJwksUriBehindHttpsProxy(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	jwkDoc := map[string]any{
+		"keys": []map[string]any{rsaPublicKeyToJwk("kid-proxy", &rsaKey.PublicKey)},
+	}
+
+	var tlsServer *httptest.Server
+	tlsServer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			// Simulate reverse proxy without X-Forwarded-Proto: discovery advertises http:// on the same host
+			httpURI := strings.Replace(tlsServer.URL, "https://", "http://", 1) + "/.well-known/jwks"
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer":   tlsServer.URL,
+				"jwks_uri": httpURI,
+			})
+		case "/.well-known/jwks":
+			_ = json.NewEncoder(w).Encode(jwkDoc)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tlsServer.Close()
+
+	verifier, err := sso_jwks.NewJwksJwtVerifier(sso_jwks.JwksVerifierConfig{
+		Authority:  tlsServer.URL,
+		HTTPClient: tlsServer.Client(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, verifier.WarmUp(context.Background()))
+
+	token := signRsaJwt(t, rsaKey, "kid-proxy", jwt.MapClaims{
+		"iss": tlsServer.URL,
+		"sub": "proxy-user",
+		"exp": time.Now().Add(10 * time.Minute).Unix(),
+	})
+	claims, err := verifier.VerifyAccessToken(context.Background(), token)
+	require.NoError(t, err)
+	assert.Equal(t, "proxy-user", claims.Subject)
+}

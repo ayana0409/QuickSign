@@ -14,6 +14,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -350,7 +351,28 @@ func (v *JwksJwtVerifier) discoverJwksURI(ctx context.Context) (string, error) {
 		return "", errors.New("oidc discovery document missing jwks_uri")
 	}
 
-	return jwksURI, nil
+	return upgradeJwksURISchemeIfSameHost(v.authority, jwksURI), nil
+}
+
+// upgradeJwksURISchemeIfSameHost upgrades an http:// jwks_uri to https:// when the configured
+// OIDC authority uses https:// and shares the same host (common behind TLS-terminating proxies).
+func upgradeJwksURISchemeIfSameHost(authority, jwksURI string) string {
+	authURL, err := url.Parse(authority)
+	if err != nil || !strings.EqualFold(authURL.Scheme, "https") {
+		return jwksURI
+	}
+
+	jwksURL, err := url.Parse(jwksURI)
+	if err != nil || !strings.EqualFold(jwksURL.Scheme, "http") {
+		return jwksURI
+	}
+
+	if strings.EqualFold(authURL.Host, jwksURL.Host) {
+		jwksURL.Scheme = "https"
+		return jwksURL.String()
+	}
+
+	return jwksURI
 }
 
 type jwkSetDocument struct {
@@ -395,7 +417,7 @@ func (v *JwksJwtVerifier) fetchJwks(ctx context.Context, jwksURI string) (map[st
 
 	var jwks jwkSetDocument
 	if err := json.Unmarshal(body, &jwks); err != nil {
-		return nil, nil, fmt.Errorf("failed to parse jwks json: %w", err)
+		return nil, nil, fmt.Errorf("failed to parse jwks json from %s (status=%d, content-type=%q): %w", jwksURI, resp.StatusCode, resp.Header.Get("Content-Type"), err)
 	}
 
 	keysByKid := make(map[string]crypto.PublicKey, len(jwks.Keys))
