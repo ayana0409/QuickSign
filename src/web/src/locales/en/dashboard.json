@@ -53,7 +53,7 @@
       "overrideAppearance": "Customize signature placement for this file only",
       "overrideAppearanceHint": "Applies only to this document without modifying the certificate's saved appearance.",
       "pdfDropTitle": "Choose or drop a PDF file to sign",
-      "pdfDropHint": "Up to 20 MB",
+      "pdfDropHint": "Up to 25 MB",
       "submitPdf": "Sign and download PDF",
       "submitting": "Signing document...",
       "jsonLabel": "Record content (JSON format)",

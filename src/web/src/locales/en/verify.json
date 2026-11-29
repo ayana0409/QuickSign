@@ -13,7 +13,7 @@
     },
     "pdf": {
       "dropTitle": "Choose or drop a PDF file here",
-      "dropHint": "Supports standard PDF files up to 20 MB",
+      "dropHint": "Supports standard PDF files up to 25 MB",
       "selectedFile": "Checking file:",
       "button": "Select PDF file"
     },
@@ -95,7 +95,7 @@
   },
   "guards": {
     "FILE_EMPTY": "The selected file is empty.",
-    "FILE_TOO_LARGE": "The file exceeds the 20 MB size limit.",
+    "FILE_TOO_LARGE": "The file exceeds the 25 MB size limit.",
     "NOT_A_PDF": "This file is not a valid PDF document.",
     "INVALID_JWS_FORMAT": "The text is not in a valid signed data format.",
     "INVALID_DOCUMENT_CODE": "Invalid document code format (example: DOC-2026-6AB19FD9)."

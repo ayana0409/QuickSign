@@ -53,7 +53,7 @@
       "overrideAppearance": "Tùy chỉnh vị trí ký cho riêng tệp này",
       "overrideAppearanceHint": "Chỉ áp dụng cho lần ký này, không làm thay đổi cấu hình mặc định của chứng thư.",
       "pdfDropTitle": "Chọn hoặc kéo thả tệp PDF cần ký",
-      "pdfDropHint": "Tối đa 20 MB",
+      "pdfDropHint": "Tối đa 25 MB",
       "submitPdf": "Ký và tải tệp về",
       "submitting": "Đang đóng dấu ký...",
       "jsonLabel": "Nội dung dữ liệu (định dạng JSON)",

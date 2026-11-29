@@ -4,6 +4,7 @@ import {
   clearChunkedHttpOnlyCookie,
   getChunkedHttpOnlyCookie,
   REFRESH_COOKIE_NAME,
+  resolveCookieSecureFlag,
   SESSION_COOKIE_NAME,
   setChunkedHttpOnlyCookie,
 } from "@/app/api/auth/_cookie-store";
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
   const cookieStore = await cookies();
   const refreshToken = getChunkedHttpOnlyCookie(cookieStore, REFRESH_COOKIE_NAME);
   const sessionToken = getChunkedHttpOnlyCookie(cookieStore, SESSION_COOKIE_NAME);
-  const isSecure = request.nextUrl.protocol === "https:";
+  const isSecure = resolveCookieSecureFlag(request);
 
   // For session bootstrap (F5, new tab, Fast Refresh), reuse the still-valid HttpOnly access session
   // instead of unnecessarily burning a refresh call against SSO.

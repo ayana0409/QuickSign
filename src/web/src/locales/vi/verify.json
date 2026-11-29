@@ -13,7 +13,7 @@
     },
     "pdf": {
       "dropTitle": "Chọn hoặc kéo thả tệp PDF vào đây",
-      "dropHint": "Hỗ trợ định dạng PDF, dung lượng tối đa 20 MB",
+      "dropHint": "Hỗ trợ định dạng PDF, dung lượng tối đa 25 MB",
       "selectedFile": "Đang kiểm tra tệp:",
       "button": "Chọn tệp PDF"
     },
@@ -95,7 +95,7 @@
   },
   "guards": {
     "FILE_EMPTY": "Tệp được chọn đang trống.",
-    "FILE_TOO_LARGE": "Tệp vượt quá giới hạn 20 MB.",
+    "FILE_TOO_LARGE": "Tệp vượt quá giới hạn 25 MB.",
     "NOT_A_PDF": "Tệp này không phải định dạng PDF hợp lệ.",
     "INVALID_JWS_FORMAT": "Nội dung chưa đúng định dạng dữ liệu đã ký.",
     "INVALID_DOCUMENT_CODE": "Mã văn bản chưa đúng định dạng (ví dụ: DOC-2026-6AB19FD9)."

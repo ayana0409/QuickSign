@@ -28,7 +28,25 @@ describe("validatePdfFile", () => {
     expect(await validatePdfFile(file)).toBe("FILE_EMPTY");
   });
 
-  it("rejects files larger than 20 MB", async () => {
+  it("accepts valid 22 MB and exact 25 MB PDF files with leading UTF-8 BOM", async () => {
+    const bomHeader = [0xef, 0xbb, 0xbf, 0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37];
+
+    const mediumBytes = new Uint8Array(22 * 1024 * 1024);
+    mediumBytes.set(bomHeader);
+    const mediumFile = new File([mediumBytes], "medium-22mb.pdf", {
+      type: "application/pdf",
+    });
+    expect(await validatePdfFile(mediumFile)).toBeNull();
+
+    const maxBytes = new Uint8Array(MAX_VERIFY_FILE_BYTES);
+    maxBytes.set(bomHeader);
+    const maxFile = new File([maxBytes], "exact-25mb.pdf", {
+      type: "application/pdf",
+    });
+    expect(await validatePdfFile(maxFile)).toBeNull();
+  });
+
+  it("rejects files larger than 25 MB", async () => {
     const oversized = new Uint8Array(MAX_VERIFY_FILE_BYTES + 1);
     oversized.set([0x25, 0x50, 0x44, 0x46, 0x2d]);
     const file = new File([oversized], "huge.pdf", { type: "application/pdf" });

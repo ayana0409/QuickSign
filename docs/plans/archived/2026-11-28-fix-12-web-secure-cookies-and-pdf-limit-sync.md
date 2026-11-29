@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-28-FIX-12-WEB-COOKIE-SECURE-AND-PDF-LIMIT`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-28-fix-12-web-secure-cookies-and-pdf-limit-sync.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa chỉnh sửa mã nguồn)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai và kiểm thử thành công)*
 * **Mức Độ Ưu Tiên:** `HIGH` (Bảo vệ refresh token cookie trên Production & đồng bộ trải nghiệm ký/xác thực file PDF 25 MB)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/web/` — `src/app/api/auth/_cookie-store.ts`, `login/route.ts`, `refresh/route.ts`, `logout/route.ts`, `src/features/verification/utils/file-guard.ts`, `src/locales/{vi,en}/*.json` (nếu có chuỗi hiển thị 20 MB), `tests/file-guard.test.ts`, và thêm `tests/cookie-store.test.ts`.
@@ -56,11 +56,11 @@
 ---
 
 ## 6. Execution Checklist
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Cookie Security):** Thêm `resolveCookieSecureFlag` vào `_cookie-store.ts` và áp dụng cho `login`, `refresh`, `logout`.
-- [ ] **Bước 2 (PDF Size Sync):** Cập nhật `MAX_VERIFY_FILE_BYTES` sang 25 MB trong `file-guard.ts`, rà soát và đồng bộ chuỗi i18n (`vi`/`en`) & `docs/quicksign_api_specification.md`.
-- [ ] **Bước 3 (Testing):** Viết/cập nhật unit tests; chạy `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run build`.
-- [ ] **Bước 4 (Handover):** Đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Cookie Security):** Thêm `resolveCookieSecureFlag` vào `_cookie-store.ts` và áp dụng cho `login`, `refresh`, `logout`.
+- [x] **Bước 2 (PDF Size Sync):** Cập nhật `MAX_VERIFY_FILE_BYTES` sang 25 MB trong `file-guard.ts`, rà soát và đồng bộ chuỗi i18n (`vi`/`en`) & `docs/quicksign_api_specification.md`.
+- [x] **Bước 3 (Testing):** Viết/cập nhật unit tests; chạy `npx tsc --noEmit`, `npm run test`, `npm run build` (lưu ý `npm run lint` thiếu `eslint.config.js` trên ESLint 9).
+- [x] **Bước 4 (Handover):** Đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
 
 ---
 

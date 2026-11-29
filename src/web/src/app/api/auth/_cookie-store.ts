@@ -1,11 +1,40 @@
 import type { ReadonlyRequestCookies } from "next/dist/server/web/spec-extension/adapters/request-cookies";
-import type { NextResponse } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 
 export const REFRESH_COOKIE_NAME = "qs_refresh_token";
 export const SESSION_COOKIE_NAME = "qs_access_session";
 
 const CHUNK_SIZE = 3200;
 const MAX_CHUNKS = 8;
+
+/**
+ * Determines whether auth cookies should be marked Secure.
+ * Handles reverse-proxy TLS termination (x-forwarded-proto), explicit COOKIE_SECURE
+ * override, direct HTTPS URLs, and a production fail-safe fallback.
+ */
+export function resolveCookieSecureFlag(request: NextRequest): boolean {
+  const override = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  if (override === "true") {
+    return true;
+  }
+  if (override === "false") {
+    return false;
+  }
+
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  if (forwardedProto) {
+    const firstHop = forwardedProto.split(",")[0]?.trim().toLowerCase();
+    if (firstHop === "https") {
+      return true;
+    }
+  }
+
+  if (request.nextUrl.protocol === "https:") {
+    return true;
+  }
+
+  return process.env.NODE_ENV === "production";
+}
 
 /**
  * Writes an HttpOnly cookie, automatically splitting across indexed chunks if the token

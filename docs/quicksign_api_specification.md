@@ -817,7 +817,7 @@ Phản hồi không có nội dung body (Status 204).
 #### Request Form Data
 | Tên Trường | Kiểu Dữ Liệu | Bắt Buộc? | Ràng Buộc & Validation | Mô Tả |
 | :--- | :--- | :---: | :--- | :--- |
-| `file` | `binary` (File) | **Required** | Định dạng PDF chuẩn (%PDF-1.x), dung lượng $\le 20\text{MB}$ | File tài liệu PDF gốc cần ký số |
+| `file` | `binary` (File) | **Required** | Định dạng PDF chuẩn (%PDF-1.x), dung lượng $\le 25\text{MB}$ | File tài liệu PDF gốc cần ký số |
 | `certificateId` | `string` (UUID) | *Optional* | Nếu để trống, Go Engine tự chọn chứng thư `Active` mới nhất của user | ID chứng thư số dùng để ký |
 | `reason` | `string` | *Optional* | Tối đa 100 ký tự (Mặc định: `"Digital Signature"`) | Lý do ký số nhúng vào thuộc tính PAdES |
 | `location` | `string` | *Optional* | Tối đa 100 ký tự (Mặc định: `"Vietnam"`) | Địa điểm thực hiện ký số |
@@ -890,7 +890,7 @@ Phản hồi không có nội dung body (Status 204).
 #### Request Form Data
 | Tên Trường | Kiểu Dữ Liệu | Bắt Buộc? | Ràng Buộc & Validation | Mô Tả |
 | :--- | :--- | :---: | :--- | :--- |
-| `file` | `binary` (File) | **Required** | Dung lượng $\le 20\text{MB}$ | File PDF hoặc file JSON chứa chữ ký cần kiểm tra |
+| `file` | `binary` (File) | **Required** | Dung lượng $\le 25\text{MB}$ | File PDF hoặc file JSON chứa chữ ký cần kiểm tra |
 
 #### Response Thành Công (HTTP 200 OK)
 | Tên Trường | Kiểu Dữ Liệu | Mô Tả |

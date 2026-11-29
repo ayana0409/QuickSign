@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   REFRESH_COOKIE_NAME,
+  resolveCookieSecureFlag,
   SESSION_COOKIE_NAME,
   setChunkedHttpOnlyCookie,
 } from "@/app/api/auth/_cookie-store";
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
 
     const authData = data as unknown as DotNetAuthResponse;
     const expiresIn = authData.expires_in ?? 3600;
-    const isSecure = request.nextUrl.protocol === "https:";
+    const isSecure = resolveCookieSecureFlag(request);
 
     const response = NextResponse.json(
       {
