@@ -127,4 +127,38 @@ public class DocumentAppServiceTests
         ex.Which.ErrorCode.Should().Be(QuickSignDomainErrorCodes.ForbiddenAccess);
         ex.Which.HttpStatus.Should().Be(403);
     }
+
+    [Fact]
+    public async Task PaginationMethods_ShouldClampNegativeSkipAndExcessiveMaxResultCount()
+    {
+        // Arrange
+        var doc = CreateSampleDocument(ownerUserId: "usr-owner-01");
+        _currentUserServiceMock.Setup(s => s.GetRequiredUserId()).Returns("usr-owner-01");
+
+        _signedDocumentRepositoryMock
+            .Setup(r => r.GetListByUserIdAsync("usr-owner-01", 0, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SignedDocument>());
+
+        _signedDocumentRepositoryMock
+            .Setup(r => r.GetByIdAsync(doc.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(doc);
+
+        _signedDocumentRepositoryMock
+            .Setup(r => r.GetVerificationLogsAsync(doc.Id, 0, 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<VerificationLog>());
+
+        var service = CreateService();
+
+        // Act
+        await service.GetMyDocumentsAsync(skipCount: -10, maxResultCount: 5000);
+        await service.GetVerificationHistoryAsync(doc.Id, skipCount: -1, maxResultCount: 0);
+
+        // Assert
+        _signedDocumentRepositoryMock.Verify(
+            r => r.GetListByUserIdAsync("usr-owner-01", 0, 100, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _signedDocumentRepositoryMock.Verify(
+            r => r.GetVerificationLogsAsync(doc.Id, 0, 1, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

@@ -344,4 +344,23 @@ public class CertificateTests
         actCustomMissing.Should().Throw<BusinessException>()
             .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.InvalidSigningAppearance);
     }
+
+    [Fact]
+    public void Revoke_WhenInvalidatedFromInFuture_ShouldThrowInvalidRevocationTimestamp()
+    {
+        var cert = new Certificate(
+            id: Guid.NewGuid(),
+            userId: TestUserId,
+            subjectName: "CN=Future Revoke Target, C=VN",
+            serialNumber: "SN-FUTURE-01",
+            algorithm: KeyAlgorithmType.Rsa2048,
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nRSA_SAMPLE\n-----END PUBLIC KEY-----",
+            vaultKeyPath: "secret/data/users/test/keys/cert-future",
+            expiresAt: DateTimeOffset.UtcNow.AddYears(1));
+
+        var act = () => cert.Revoke(DateTimeOffset.UtcNow.AddMinutes(5), "Future backdate attempt");
+
+        act.Should().Throw<BusinessException>()
+            .Where(ex => ex.ErrorCode == QuickSignDomainErrorCodes.InvalidRevocationTimestamp && ex.HttpStatus == 400);
+    }
 }

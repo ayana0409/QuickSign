@@ -5,11 +5,12 @@ using QuickSign.Application.Contracts.DTOs.Admin;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Application.Contracts.Services;
+using QuickSign.Domain.Shared;
 using QuickSign.Domain.Shared.Certificates;
 
 namespace QuickSign.HttpApi.Controllers;
 
-[Authorize(Roles = "Admin,admin,sso-admin")]
+[Authorize(Policy = AuthorizationPolicies.AdminOnly)]
 [Route("api/v1/admin")]
 public sealed class AdminController : QuickSignControllerBase
 {

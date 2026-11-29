@@ -14,7 +14,7 @@
   "CERT_NOT_FOUND": "Không tìm thấy chứng thư số yêu cầu.",
   "MAX_ACTIVE_CERTS_REACHED": "Bạn đã đạt giới hạn tối đa 5 chữ ký số đang hoạt động.",
   "CERT_ALREADY_REVOKED": "Chứng thư số này đã bị thu hồi trước đó.",
-  "INVALID_REVOCATION_TIMESTAMP": "Thời điểm vô hiệu hóa không được sớm hơn thời điểm tạo chứng thư.",
+  "INVALID_REVOCATION_TIMESTAMP": "Thời điểm vô hiệu hóa phải nằm trong khoảng từ lúc tạo chứng thư đến hiện tại.",
   "UNAUTHORIZED_CERTIFICATE_ACCESS": "Bạn không có quyền thao tác trên chứng thư số này.",
   "CERT_KEYGEN_FAILED": "Khởi tạo cặp khóa mật mã thất bại. Vui lòng thử lại.",
   "CERT_REVOKED_AT_SIGNING": "Chứng thư số đã bị thu hồi trước thời điểm ký.",

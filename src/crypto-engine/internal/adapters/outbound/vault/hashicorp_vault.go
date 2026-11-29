@@ -51,7 +51,8 @@ func (a *HashiCorpVaultAdapter) StorePrivateKey(ctx context.Context, path string
 		DefaultPrivateKeyField: string(pemBytes),
 	}
 
-	_, err := a.client.KVv2(a.mountPath).Put(ctx, cleanPath, data)
+	// Enforce KV v2 CAS=0 so a key path can never be silently overwritten by a retried keygen request.
+	_, err := a.client.KVv2(a.mountPath).Put(ctx, cleanPath, data, vaultapi.WithCheckAndSet(0))
 	if err != nil {
 		return fmt.Errorf("failed to write secret to vault at '%s/%s': %w", a.mountPath, cleanPath, err)
 	}

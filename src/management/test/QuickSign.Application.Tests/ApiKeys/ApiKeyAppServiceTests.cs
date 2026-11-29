@@ -177,4 +177,23 @@ public class ApiKeyAppServiceTests
         });
         noExpiryResult.IsValid.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("sign", true)]
+    [InlineData("verify", true)]
+    [InlineData("sign, verify", true)]
+    [InlineData("admin,sign", false)]
+    [InlineData("sign,", false)]
+    [InlineData("read", false)]
+    public void CreateApiKeyRequestValidator_ShouldAllowOnlySignAndVerifyScopes(string scopes, bool expectedValid)
+    {
+        var validator = new CreateApiKeyRequestValidator();
+        var result = validator.Validate(new CreateApiKeyRequestDto
+        {
+            Name = "Scope Test Key",
+            Scopes = scopes
+        });
+
+        result.IsValid.Should().Be(expectedValid);
+    }
 }

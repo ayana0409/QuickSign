@@ -111,6 +111,14 @@ public sealed class Certificate : AggregateRoot<Guid>
                 400);
         }
 
+        if (invalidatedFrom > DateTimeOffset.UtcNow.AddSeconds(5))
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.InvalidRevocationTimestamp,
+                "Invalidation timestamp cannot be in the future.",
+                400);
+        }
+
         Status = CertificateStatusType.Revoked;
         IsDefault = false;
         Revocation = new RevocationInfo(DateTimeOffset.UtcNow, invalidatedFrom, reason);

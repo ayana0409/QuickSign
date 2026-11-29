@@ -14,7 +14,7 @@
   "CERT_NOT_FOUND": "The requested digital certificate was not found.",
   "MAX_ACTIVE_CERTS_REACHED": "You have reached the maximum limit of 5 active certificates.",
   "CERT_ALREADY_REVOKED": "This certificate has already been revoked.",
-  "INVALID_REVOCATION_TIMESTAMP": "Invalidation timestamp cannot be earlier than certificate creation time.",
+  "INVALID_REVOCATION_TIMESTAMP": "Invalidation timestamp must be between certificate creation time and now.",
   "UNAUTHORIZED_CERTIFICATE_ACCESS": "You are not authorized to manage this certificate.",
   "CERT_KEYGEN_FAILED": "Failed to generate cryptographic key pair. Please try again.",
   "CERT_REVOKED_AT_SIGNING": "The certificate was revoked prior to signing.",

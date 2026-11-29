@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using QuickSign.Application;
@@ -10,6 +13,7 @@ using QuickSign.Domain.Shared;
 using QuickSign.EntityFrameworkCore;
 using QuickSign.HttpApi;
 using QuickSign.HttpApi.Host.BackgroundServices;
+using QuickSign.HttpApi.Host.Filters;
 using QuickSign.HttpApi.Host.Middlewares;
 using QuickSign.Infrastructure;
 
@@ -25,11 +29,14 @@ public static class HostConfigurationExtensions
     /// <summary>
     /// Registers all application layers, API behavior, JWT authentication, CORS, and Swagger generator.
     /// </summary>
-    public static IServiceCollection AddHostServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddHostServices(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         services.AddLayeredArchitectureServices(configuration);
         services.ConfigureApiBehavior();
-        services.ConfigureJwtAuthentication(configuration);
+        services.ConfigureJwtAuthentication(configuration, environment);
         services.ConfigureCorsPolicy(configuration);
         services.ConfigureSwagger();
 
@@ -44,8 +51,11 @@ public static class HostConfigurationExtensions
         // Global exception handling
         app.UseMiddleware<BusinessExceptionHandlingMiddleware>();
 
-        // Swagger and API documentation
-        app.UseSwaggerDocumentation();
+        // Swagger and API documentation (restricted to local Development to avoid exposing schema in Production)
+        if (app.Environment.IsDevelopment())
+        {
+            app.UseSwaggerDocumentation();
+        }
 
         // Security, Routing, and Controllers
         app.UseCors(DefaultCorsPolicyName);
@@ -97,6 +107,12 @@ public static class HostConfigurationExtensions
     /// </summary>
     private static IServiceCollection ConfigureApiBehavior(this IServiceCollection services)
     {
+        services.AddScoped<FluentValidationActionFilter>();
+        services.Configure<MvcOptions>(options =>
+        {
+            options.Filters.AddService<FluentValidationActionFilter>();
+        });
+
         services.Configure<ApiBehaviorOptions>(options =>
         {
             options.InvalidModelStateResponseFactory = context =>
@@ -128,7 +144,10 @@ public static class HostConfigurationExtensions
     /// <summary>
     /// Configures JWT Bearer authentication against the configured SSO Identity Provider.
     /// </summary>
-    private static IServiceCollection ConfigureJwtAuthentication(this IServiceCollection services, IConfiguration configuration)
+    private static IServiceCollection ConfigureJwtAuthentication(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         var identityAuthority = configuration["SsoIdentity:Authority"];
         if (string.IsNullOrWhiteSpace(identityAuthority))
@@ -137,6 +156,8 @@ public static class HostConfigurationExtensions
         }
 
         var normalizedAuthority = identityAuthority.TrimEnd('/');
+        var allowInsecureTls = environment.IsDevelopment()
+            && configuration.GetValue<bool>("SsoIdentity:AllowInsecureTls");
 
         services.AddAuthentication(options =>
         {
@@ -146,13 +167,27 @@ public static class HostConfigurationExtensions
         .AddJwtBearer(options =>
         {
             options.Authority = normalizedAuthority;
-            options.RequireHttpsMetadata = false;
+            options.RequireHttpsMetadata = !allowInsecureTls;
             // Preserve raw JWT claim names ("role", "sub", "preferred_username") instead of remapping to WS-Fed URIs
             options.MapInboundClaims = false;
-            options.BackchannelHttpHandler = new HttpClientHandler
+
+            var authorityUri = new Uri(normalizedAuthority);
+            var metadataAddress = $"{normalizedAuthority}/.well-known/openid-configuration";
+            var backchannelClient = allowInsecureTls
+                ? new HttpClient(new HttpClientHandler
+                {
+                    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+                })
+                : new HttpClient();
+
+            var innerRetriever = new HttpDocumentRetriever(backchannelClient)
             {
-                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+                RequireHttps = !allowInsecureTls
             };
+            options.ConfigurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(
+                metadataAddress,
+                new OpenIdConnectConfigurationRetriever(),
+                new SameHostHttpsUpgradingDocumentRetriever(innerRetriever, authorityUri));
 
             options.TokenValidationParameters = new TokenValidationParameters
             {
@@ -197,20 +232,16 @@ public static class HostConfigurationExtensions
                     context.Response.ContentType = "application/json";
 
                     var traceId = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier;
-                    var authHeader = context.Request.Headers.Authorization.ToString();
-                    string failureMessage;
-
                     if (context.AuthenticateFailure != null)
                     {
-                        failureMessage = context.AuthenticateFailure.Message;
-                    }
-                    else if (string.IsNullOrWhiteSpace(authHeader))
-                    {
-                        failureMessage = "No Authorization header was received by the server. Please ensure you clicked the 'Authorize' button in Swagger UI (the padlock icon must be closed/locked).";
-                    }
-                    else
-                    {
-                        failureMessage = context.ErrorDescription ?? context.Error ?? "User is not authenticated or token is invalid.";
+                        var logger = context.HttpContext.RequestServices
+                            .GetRequiredService<ILoggerFactory>()
+                            .CreateLogger("QuickSign.JwtBearer");
+                        logger.LogWarning(
+                            context.AuthenticateFailure,
+                            "JWT authentication challenge triggered (TraceId={TraceId}): {Reason}",
+                            traceId,
+                            context.AuthenticateFailure.Message);
                     }
 
                     var payload = new Dictionary<string, object?>
@@ -218,9 +249,16 @@ public static class HostConfigurationExtensions
                         ["errorCode"] = QuickSignDomainErrorCodes.Unauthorized,
                         ["httpStatus"] = StatusCodes.Status401Unauthorized,
                         ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-                        ["traceId"] = traceId,
-                        ["message"] = failureMessage
+                        ["traceId"] = traceId
                     };
+
+                    if (environment.IsDevelopment())
+                    {
+                        payload["message"] = context.AuthenticateFailure?.Message
+                            ?? context.ErrorDescription
+                            ?? context.Error
+                            ?? "User is not authenticated or token is invalid.";
+                    }
 
                     var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
                     {
@@ -253,7 +291,19 @@ public static class HostConfigurationExtensions
             };
         });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options =>
+        {
+            // Match CurrentUserService.IsAdmin: case-insensitive, comma-separated role claim support for Admin & sso-admin
+            options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
+                policy.RequireAssertion(ctx =>
+                    ctx.User.Claims
+                        .Where(c => c.Type == "role"
+                            || c.Type == ClaimTypes.Role
+                            || c.Type == "http://schemas.microsoft.com/ws/2008/06/identity/claims/role")
+                        .SelectMany(c => c.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        .Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(r, "sso-admin", StringComparison.OrdinalIgnoreCase))));
+        });
 
         return services;
     }
@@ -344,5 +394,39 @@ public static class HostConfigurationExtensions
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Upgrades http:// jwks_uri advertised by OIDC discovery behind TLS-terminating reverse proxies
+    /// to https:// when the host matches the configured HTTPS authority, keeping strict TLS enabled.
+    /// </summary>
+    private sealed class SameHostHttpsUpgradingDocumentRetriever : IDocumentRetriever
+    {
+        private readonly IDocumentRetriever _inner;
+        private readonly Uri _authorityUri;
+
+        public SameHostHttpsUpgradingDocumentRetriever(IDocumentRetriever inner, Uri authorityUri)
+        {
+            _inner = inner;
+            _authorityUri = authorityUri;
+        }
+
+        public Task<string> GetDocumentAsync(string address, CancellationToken cancel)
+        {
+            if (Uri.TryCreate(address, UriKind.Absolute, out var targetUri)
+                && string.Equals(_authorityUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(targetUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(targetUri.Host, _authorityUri.Host, StringComparison.OrdinalIgnoreCase))
+            {
+                var builder = new UriBuilder(targetUri)
+                {
+                    Scheme = Uri.UriSchemeHttps,
+                    Port = targetUri.IsDefaultPort ? -1 : targetUri.Port
+                };
+                address = builder.Uri.ToString();
+            }
+
+            return _inner.GetDocumentAsync(address, cancel);
+        }
     }
 }

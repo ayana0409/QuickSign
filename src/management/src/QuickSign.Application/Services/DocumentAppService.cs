@@ -33,7 +33,9 @@ public sealed class DocumentAppService : IDocumentAppService
         CancellationToken cancellationToken = default)
     {
         var userId = _currentUserService.GetRequiredUserId();
-        var documents = await _signedDocumentRepository.GetListByUserIdAsync(userId, skipCount, maxResultCount, cancellationToken);
+        var normalizedSkip = Math.Max(0, skipCount);
+        var normalizedMax = Math.Clamp(maxResultCount, 1, 100);
+        var documents = await _signedDocumentRepository.GetListByUserIdAsync(userId, normalizedSkip, normalizedMax, cancellationToken);
         return _mapper.Map<IReadOnlyList<SignedDocumentDto>>(documents);
     }
 
@@ -95,7 +97,9 @@ public sealed class DocumentAppService : IDocumentAppService
                 403);
         }
 
-        var logs = await _signedDocumentRepository.GetVerificationLogsAsync(documentId, skipCount, maxResultCount, cancellationToken);
+        var normalizedSkip = Math.Max(0, skipCount);
+        var normalizedMax = Math.Clamp(maxResultCount, 1, 100);
+        var logs = await _signedDocumentRepository.GetVerificationLogsAsync(documentId, normalizedSkip, normalizedMax, cancellationToken);
         return _mapper.Map<IReadOnlyList<VerificationLogDto>>(logs);
     }
 }

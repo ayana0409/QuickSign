@@ -26,7 +26,7 @@ public sealed class CurrentUserService : ICurrentUserService
         get
         {
             var user = User;
-            if (user == null || !user.Identity?.IsAuthenticated == true)
+            if (user == null || user.Identity?.IsAuthenticated != true)
                 return null;
 
             return user.FindFirst("sub")?.Value

@@ -30,13 +30,15 @@ public static class DependencyInjection
         // 3. gRPC Client Gateway to Go Crypto Engine
         services.AddSingleton<ICryptoEngineGrpcService, CryptoEngineGrpcService>();
 
-        // 4. Redis ConnectionMultiplexer & Distributed Cache
+        // 4. Redis ConnectionMultiplexer & Distributed Cache (allow graceful degraded startup if Redis is temporarily offline)
         var redisConfig = configuration["Redis:Configuration"];
         if (string.IsNullOrWhiteSpace(redisConfig))
         {
             throw new InvalidOperationException("Configuration 'Redis:Configuration' is required and cannot be empty.");
         }
-        services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisConfig));
+        var redisOptions = ConfigurationOptions.Parse(redisConfig);
+        redisOptions.AbortOnConnectFail = false;
+        services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
         services.AddSingleton<ICacheService, RedisCacheService>();
 
         // 5. API Key Security & Cryptography

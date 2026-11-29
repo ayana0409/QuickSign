@@ -275,6 +275,14 @@ public sealed class CertificateAppService : ICertificateAppService
                 400);
         }
 
+        if (invalidatedFrom > DateTimeOffset.UtcNow.AddSeconds(5))
+        {
+            throw new BusinessException(
+                QuickSignDomainErrorCodes.InvalidRevocationTimestamp,
+                "Invalidation timestamp cannot be in the future.",
+                400);
+        }
+
         var reason = string.IsNullOrWhiteSpace(request.Reason)
             ? "Default certificate rotated"
             : request.Reason.Trim();

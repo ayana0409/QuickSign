@@ -23,7 +23,8 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
 
     private readonly CryptoEngineService.CryptoEngineServiceClient _client;
     private readonly ILogger<CryptoEngineGrpcService> _logger;
-    private readonly AsyncRetryPolicy _retryPolicy;
+    private readonly AsyncRetryPolicy _idempotentRetryPolicy;
+    private readonly AsyncRetryPolicy _keygenRetryPolicy;
     private readonly string? _grpcSharedSecret;
 
     public CryptoEngineGrpcService(
@@ -42,13 +43,23 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
         var channel = GrpcChannel.ForAddress(endpoint);
         _client = new CryptoEngineService.CryptoEngineServiceClient(channel);
 
-        // Configure Polly retry for transient network glitches
-        _retryPolicy = Policy
+        // Idempotent operations (deletes) may safely retry both Unavailable and DeadlineExceeded.
+        _idempotentRetryPolicy = Policy
             .Handle<RpcException>(ex => ex.StatusCode == StatusCode.Unavailable || ex.StatusCode == StatusCode.DeadlineExceeded)
             .WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromMilliseconds(200 * Math.Pow(2, retryAttempt)),
                 (exception, timeSpan, attempt, context) =>
                 {
-                    _logger.LogWarning("gRPC call to Go Crypto Engine failed. Attempt {Attempt} after {Delay}ms. Exception: {Message}",
+                    _logger.LogWarning("Idempotent gRPC call to Go Crypto Engine failed. Attempt {Attempt} after {Delay}ms. Exception: {Message}",
+                        attempt, timeSpan.TotalMilliseconds, exception.Message);
+                });
+
+        // Key generation is non-idempotent on timeout: never retry DeadlineExceeded to avoid Vault key state drift.
+        _keygenRetryPolicy = Policy
+            .Handle<RpcException>(ex => ex.StatusCode == StatusCode.Unavailable)
+            .WaitAndRetryAsync(2, retryAttempt => TimeSpan.FromMilliseconds(200 * Math.Pow(2, retryAttempt)),
+                (exception, timeSpan, attempt, context) =>
+                {
+                    _logger.LogWarning("Keygen gRPC call to Go Crypto Engine unavailable. Attempt {Attempt} after {Delay}ms. Exception: {Message}",
                         attempt, timeSpan.TotalMilliseconds, exception.Message);
                 });
     }
@@ -75,7 +86,7 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
         try
         {
             var headers = BuildAuthMetadata();
-            var response = await _retryPolicy.ExecuteAsync(async () =>
+            var response = await _keygenRetryPolicy.ExecuteAsync(async () =>
                 await _client.GenerateCertificateKeyPairAsync(request, headers: headers, cancellationToken: cancellationToken));
 
             if (!response.Success)
@@ -123,7 +134,7 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
             _logger.LogInformation("Triggering Compensating Transaction: Deleting orphaned key at {VaultPath} from Vault.", vaultKeyPath);
 
             var headers = BuildAuthMetadata();
-            var response = await _retryPolicy.ExecuteAsync(async () =>
+            var response = await _idempotentRetryPolicy.ExecuteAsync(async () =>
                 await _client.DeleteCertificateKeyPairAsync(request, headers: headers, cancellationToken: cancellationToken));
 
             if (!response.Success)
@@ -163,7 +174,7 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
         try
         {
             var headers = BuildAuthMetadata();
-            var response = await _retryPolicy.ExecuteAsync(async () =>
+            var response = await _idempotentRetryPolicy.ExecuteAsync(async () =>
                 await _client.DeleteSignedDocumentsAsync(request, headers: headers, cancellationToken: cancellationToken));
 
             return new DeleteSignedDocumentsResultDto
