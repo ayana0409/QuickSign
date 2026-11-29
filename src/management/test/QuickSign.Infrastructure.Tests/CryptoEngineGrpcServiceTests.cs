@@ -86,6 +86,38 @@ public sealed class CryptoEngineGrpcServiceTests
     }
 
     [Fact]
+    public void BuildAuthMetadata_WhenSharedSecretConfigured_ReturnsInternalAuthHeader()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CryptoEngine:GrpcEndpoint"] = "http://127.0.0.1:50051",
+                ["CryptoEngine:GrpcSharedSecret"] = "  super-secret-token  "
+            })
+            .Build();
+
+        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        var metadata = service.BuildAuthMetadata();
+
+        metadata.Should().NotBeNull();
+        metadata!.GetValue(CryptoEngineGrpcService.InternalAuthHeaderName).Should().Be("super-secret-token");
+    }
+
+    [Fact]
+    public void BuildAuthMetadata_WhenSharedSecretMissing_ReturnsNull()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CryptoEngine:GrpcEndpoint"] = "http://127.0.0.1:50051"
+            })
+            .Build();
+
+        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        service.BuildAuthMetadata().Should().BeNull();
+    }
+
+    [Fact]
     public async Task LiveGoServer_WhenRunning_GeneratesKeyAndDeletesKeySuccessfully()
     {
         // Check if Go Crypto Engine is listening on default localhost:50051

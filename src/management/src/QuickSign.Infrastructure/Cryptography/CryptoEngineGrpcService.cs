@@ -19,9 +19,12 @@ namespace QuickSign.Infrastructure.Cryptography;
 /// </summary>
 public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
 {
+    public const string InternalAuthHeaderName = "x-internal-auth";
+
     private readonly CryptoEngineService.CryptoEngineServiceClient _client;
     private readonly ILogger<CryptoEngineGrpcService> _logger;
     private readonly AsyncRetryPolicy _retryPolicy;
+    private readonly string? _grpcSharedSecret;
 
     public CryptoEngineGrpcService(
         IConfiguration configuration,
@@ -34,6 +37,8 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
         {
             throw new InvalidOperationException("Configuration 'CryptoEngine:GrpcEndpoint' is required and cannot be empty.");
         }
+        _grpcSharedSecret = configuration["CryptoEngine:GrpcSharedSecret"]?.Trim();
+
         var channel = GrpcChannel.ForAddress(endpoint);
         _client = new CryptoEngineService.CryptoEngineServiceClient(channel);
 
@@ -69,8 +74,9 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
 
         try
         {
+            var headers = BuildAuthMetadata();
             var response = await _retryPolicy.ExecuteAsync(async () =>
-                await _client.GenerateCertificateKeyPairAsync(request, cancellationToken: cancellationToken));
+                await _client.GenerateCertificateKeyPairAsync(request, headers: headers, cancellationToken: cancellationToken));
 
             if (!response.Success)
             {
@@ -116,8 +122,9 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
         {
             _logger.LogInformation("Triggering Compensating Transaction: Deleting orphaned key at {VaultPath} from Vault.", vaultKeyPath);
 
+            var headers = BuildAuthMetadata();
             var response = await _retryPolicy.ExecuteAsync(async () =>
-                await _client.DeleteCertificateKeyPairAsync(request, cancellationToken: cancellationToken));
+                await _client.DeleteCertificateKeyPairAsync(request, headers: headers, cancellationToken: cancellationToken));
 
             if (!response.Success)
             {
@@ -155,8 +162,9 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
 
         try
         {
+            var headers = BuildAuthMetadata();
             var response = await _retryPolicy.ExecuteAsync(async () =>
-                await _client.DeleteSignedDocumentsAsync(request, cancellationToken: cancellationToken));
+                await _client.DeleteSignedDocumentsAsync(request, headers: headers, cancellationToken: cancellationToken));
 
             return new DeleteSignedDocumentsResultDto
             {
@@ -175,5 +183,18 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
                 503,
                 innerException: ex);
         }
+    }
+
+    public Metadata? BuildAuthMetadata()
+    {
+        if (string.IsNullOrWhiteSpace(_grpcSharedSecret))
+        {
+            return null;
+        }
+
+        return new Metadata
+        {
+            { InternalAuthHeaderName, _grpcSharedSecret }
+        };
     }
 }

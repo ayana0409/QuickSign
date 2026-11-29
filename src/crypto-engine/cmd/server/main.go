@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -103,14 +105,14 @@ func main() {
 		log.Println("[WARN] DATABASE_URL not set in environment or .env. Running without database persistence.")
 	}
 
-	// 3. Initialize Redis Auth Cache Adapter
-	var redisCache *redis.RedisAuthCacheAdapter
+	// 3. Initialize Redis Auth Cache Adapter (keep typed nil out of ports.AuthCachePort interface)
+	var authCache ports.AuthCachePort
 	if cfg.RedisAddr != "" {
 		rCache, err := redis.NewRedisAuthCacheAdapter(cfg.RedisAddr, cfg.RedisPassword)
 		if err != nil {
 			log.Printf("[WARN] Redis ping failed: %v. Running with fallback in-memory/direct DB cache.", err)
 		} else {
-			redisCache = rCache
+			authCache = rCache
 			log.Println("[INFO] Redis auth cache connected successfully.")
 		}
 	}
@@ -149,15 +151,27 @@ func main() {
 	}
 
 	// 6. Setup gRPC Server (Port :50051)
-	cryptoGrpcServer := grpcAdapter.NewCryptoGrpcServer(keyGenService, s3Adapter)
-	grpcListener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.GRPCPort))
-	if err != nil {
-		log.Fatalf("[FATAL] Failed to listen on gRPC port %d: %v", cfg.GRPCPort, err)
+	if strings.TrimSpace(cfg.GRPCSharedSecret) == "" {
+		if !cfg.IsDevelopment() {
+			log.Fatal("[FATAL] GRPC_SHARED_SECRET is required in non-development environments.")
+		}
+		log.Println("[WARN] GRPC_SHARED_SECRET is not set. Internal gRPC authentication is disabled in development mode.")
 	}
 
-	grpcServer := grpc.NewServer()
+	cryptoGrpcServer := grpcAdapter.NewCryptoGrpcServer(keyGenService, s3Adapter)
+	grpcListenAddr := net.JoinHostPort(cfg.GRPCBindAddr, strconv.Itoa(cfg.GRPCPort))
+	grpcListener, err := net.Listen("tcp", grpcListenAddr)
+	if err != nil {
+		log.Fatalf("[FATAL] Failed to listen on gRPC address %s: %v", grpcListenAddr, err)
+	}
+
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(grpcAdapter.NewSharedSecretUnaryInterceptor(cfg.GRPCSharedSecret)),
+	)
 	pb.RegisterCryptoEngineServiceServer(grpcServer, cryptoGrpcServer)
-	reflection.Register(grpcServer)
+	if cfg.IsDevelopment() {
+		reflection.Register(grpcServer)
+	}
 
 	// 7. Setup HTTP REST Server (Port :50052)
 	var httpServer *http.Server
@@ -173,7 +187,7 @@ func main() {
 			signingService.EnableStorage(s3Adapter, 2)
 		}
 
-		verifyService, err := services.NewVerificationService(pgRepo, redisCache, padesAdapter, jwsAdapter)
+		verifyService, err := services.NewVerificationService(pgRepo, authCache, padesAdapter, jwsAdapter)
 		if err != nil {
 			log.Fatalf("[FATAL] Failed to initialize VerificationService: %v", err)
 		}
@@ -202,7 +216,7 @@ func main() {
 			log.Println("[WARN] SSO_AUTHORITY is not configured. Bearer JWT authentication will fail closed; only X-API-Key will be accepted.")
 		}
 
-		authMiddleware = httpAdapter.NewAuthMiddleware(pgRepo, redisCache, jwtVerifier)
+		authMiddleware = httpAdapter.NewAuthMiddleware(pgRepo, authCache, jwtVerifier)
 		signHandler := httpAdapter.NewSignHandler(signingService)
 		verifyHandler := httpAdapter.NewVerifyHandler(verifyService)
 		documentHandler := httpAdapter.NewDocumentHandler(pgRepo, s3Adapter)

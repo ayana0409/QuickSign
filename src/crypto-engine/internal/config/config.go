@@ -11,8 +11,10 @@ import (
 
 // Config represents runtime configuration loaded from environment variables or .env file.
 type Config struct {
-	GRPCPort        int
-	HTTPPort        int
+	GRPCPort         int
+	GRPCBindAddr     string
+	GRPCSharedSecret string
+	HTTPPort         int
 	AppEnv          string // "development" | "production" — controls Swagger UI
 	VaultAddress    string
 	VaultToken      string
@@ -51,8 +53,10 @@ func LoadConfig() (*Config, error) {
 	}
 
 	cfg := &Config{
-		GRPCPort:        grpcPort,
-		HTTPPort:        httpPort,
+		GRPCPort:         grpcPort,
+		GRPCBindAddr:     getEnv("GRPC_BIND_ADDR", ""),
+		GRPCSharedSecret: getEnv("GRPC_SHARED_SECRET", ""),
+		HTTPPort:         httpPort,
 		AppEnv:          strings.ToLower(getEnv("APP_ENV", "development")),
 		VaultAddress:    getEnv("VAULT_ADDR", "http://127.0.0.1:8200"),
 		VaultToken:      getEnv("VAULT_TOKEN", ""),

@@ -70,21 +70,12 @@ func (s *VerificationService) VerifyFile(ctx context.Context, input domain.Verif
 func (s *VerificationService) verifyPdf(ctx context.Context, input domain.VerifyFileInput, method string) (*domain.VerifyResult, error) {
 	sigData, err := s.pdfPort.VerifyPdfPades(input.FileBytes)
 	if err != nil {
-		// Log failed attempt with unknown signature
-		_ = s.repoPort.SaveVerificationLog(ctx, &domain.VerificationLogEntity{
-			SubmittedHash:      hex.EncodeToString(input.FileBytes[:min(32, len(input.FileBytes))]),
-			VerificationMethod: method,
-			ApiKeyID:           input.ApiKeyID,
-			VerifierIP:         input.VerifierIP,
-			UserAgent:          &input.UserAgent,
-			IsValid:            false,
-			ValidationStatus:   domain.StatusUnknownSignature,
-			VerifiedAt:         time.Now().UTC(),
-		})
+		// Log failed attempt with full SHA-256 of the uploaded stream
+		s.recordUnknownVerificationLog(ctx, nil, sha256Hex(input.FileBytes), method, input)
 
 		return &domain.VerifyResult{
-			IsValid:          false,
-			ValidationStatus: domain.StatusUnknownSignature,
+			IsValid:           false,
+			ValidationStatus:  domain.StatusUnknownSignature,
 			RevocationChecked: false,
 		}, nil
 	}
@@ -95,23 +86,19 @@ func (s *VerificationService) verifyPdf(ctx context.Context, input domain.Verify
 	doc, err := s.repoPort.GetSignedDocumentByCode(ctx, sigData.DocumentCode)
 	if err != nil {
 		// If code not in database, it's an unrecognized or external signature
-		_ = s.repoPort.SaveVerificationLog(ctx, &domain.VerificationLogEntity{
-			SubmittedHash:      currentHashHex,
-			VerificationMethod: method,
-			ApiKeyID:           input.ApiKeyID,
-			VerifierIP:         input.VerifierIP,
-			UserAgent:          &input.UserAgent,
-			IsValid:            false,
-			ValidationStatus:   domain.StatusUnknownSignature,
-			VerifiedAt:         time.Now().UTC(),
-		})
+		s.recordUnknownVerificationLog(ctx, nil, currentHashHex, method, input)
+
+		var signingTimePtr *time.Time
+		if !sigData.SigningTime.IsZero() {
+			signingTimePtr = &sigData.SigningTime
+		}
 
 		return &domain.VerifyResult{
 			IsValid:          false,
 			ValidationStatus: domain.StatusUnknownSignature,
 			DocumentCode:     sigData.DocumentCode,
 			SignerSubject:    sigData.SignerSubject,
-			SigningTime:      &sigData.SigningTime,
+			SigningTime:      signingTimePtr,
 			Sha256Hash:       currentHashHex,
 		}, nil
 	}
@@ -125,13 +112,13 @@ func (s *VerificationService) verifyPdf(ctx context.Context, input domain.Verify
 		valStatus = domain.StatusTamperedContent
 		isValid = false
 	} else {
-		// Signature is mathematically valid. Check certificate status at signing time
+		// Signature is mathematically valid. Evaluate certificate LTV status against trusted server doc.CreatedAt.
 		cert, certErr := s.repoPort.GetCertificateById(ctx, doc.CertificateID)
 		if certErr != nil {
 			valStatus = domain.StatusUnknownSignature
 			isValid = false
 		} else {
-			valStatus, isValid = evaluateCertificateAtSigning(cert, sigData.SigningTime)
+			valStatus, isValid = evaluateCertificateAtSigning(cert, doc.CreatedAt)
 		}
 	}
 
@@ -163,7 +150,7 @@ func (s *VerificationService) verifyPdf(ctx context.Context, input domain.Verify
 		DocumentCode:      doc.DocumentCode,
 		DocumentName:      doc.DocumentName,
 		SignerSubject:     sigData.SignerSubject,
-		SigningTime:       &sigData.SigningTime,
+		SigningTime:       &doc.CreatedAt,
 		Sha256Hash:        currentHashHex,
 		RevocationChecked: true,
 	}, nil
@@ -173,6 +160,7 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 	jwsStr := strings.TrimSpace(string(input.FileBytes))
 	parts := strings.Split(jwsStr, ".")
 	if len(parts) != 3 {
+		s.recordUnknownVerificationLog(ctx, nil, sha256Hex(input.FileBytes), method, input)
 		return &domain.VerifyResult{
 			IsValid:          false,
 			ValidationStatus: domain.StatusUnknownSignature,
@@ -182,14 +170,25 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 	// Preliminary decode of JWS to read document code from JTI
 	initialData, err := s.jwsPort.VerifyJws(jwsStr, nil)
 	if initialData == nil || initialData.DocumentCode == "" {
+		submittedHash := sha256Hex(input.FileBytes)
+		if initialData != nil && len(initialData.PayloadDigest) > 0 {
+			submittedHash = hex.EncodeToString(initialData.PayloadDigest)
+		}
+		s.recordUnknownVerificationLog(ctx, nil, submittedHash, method, input)
 		return &domain.VerifyResult{
 			IsValid:          false,
 			ValidationStatus: domain.StatusUnknownSignature,
 		}, nil
 	}
 
+	initialHash := sha256Hex(input.FileBytes)
+	if len(initialData.PayloadDigest) > 0 {
+		initialHash = hex.EncodeToString(initialData.PayloadDigest)
+	}
+
 	doc, err := s.repoPort.GetSignedDocumentByCode(ctx, initialData.DocumentCode)
 	if err != nil {
+		s.recordUnknownVerificationLog(ctx, nil, initialHash, method, input)
 		return &domain.VerifyResult{
 			IsValid:          false,
 			ValidationStatus: domain.StatusUnknownSignature,
@@ -198,6 +197,7 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 
 	cert, err := s.repoPort.GetCertificateById(ctx, doc.CertificateID)
 	if err != nil {
+		s.recordUnknownVerificationLog(ctx, &doc.ID, initialHash, method, input)
 		return &domain.VerifyResult{
 			IsValid:          false,
 			ValidationStatus: domain.StatusUnknownSignature,
@@ -206,6 +206,7 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 
 	pubKey, err := parsePublicKeyPem(cert.PublicKeyPEM)
 	if err != nil {
+		s.recordUnknownVerificationLog(ctx, &doc.ID, initialHash, method, input)
 		return &domain.VerifyResult{
 			IsValid:          false,
 			ValidationStatus: domain.StatusUnknownSignature,
@@ -215,14 +216,12 @@ func (s *VerificationService) verifyJws(ctx context.Context, input domain.Verify
 	verifiedData, err := s.jwsPort.VerifyJws(jwsStr, pubKey)
 	isTampered := err != nil || verifiedData == nil || !verifiedData.IsSignatureValid
 
-	var payloadHashHex string
-	if verifiedData != nil {
+	payloadHashHex := initialHash
+	if verifiedData != nil && len(verifiedData.PayloadDigest) > 0 {
 		payloadHashHex = hex.EncodeToString(verifiedData.PayloadDigest)
 		if payloadHashHex != doc.OriginalHash {
 			isTampered = true
 		}
-	} else {
-		payloadHashHex = hex.EncodeToString(sha256.New().Sum(nil))
 	}
 
 	var valStatus domain.ValidationStatus
@@ -326,15 +325,40 @@ func (s *VerificationService) VerifyByCode(ctx context.Context, documentCode str
 }
 
 // evaluateCertificateAtSigning applies Long-Term Validation (LTV) rules: a signature is only
-// invalidated when the signing time falls after the revocation cut-off or certificate expiry.
+// invalidated when the signing time is at or after the revocation cut-off or certificate expiry.
 func evaluateCertificateAtSigning(cert *domain.CertificateEntity, signingTime time.Time) (domain.ValidationStatus, bool) {
-	if cert.InvalidatedFrom != nil && signingTime.After(*cert.InvalidatedFrom) {
+	if cert.InvalidatedFrom != nil && !signingTime.Before(*cert.InvalidatedFrom) {
 		return domain.StatusCertRevoked, false
 	}
-	if !cert.NeverExpires && signingTime.After(cert.ExpiresAt) {
+	if !cert.NeverExpires && !signingTime.Before(cert.ExpiresAt) {
 		return domain.StatusCertExpiredAtSigning, false
 	}
 	return domain.StatusValid, true
+}
+
+func (s *VerificationService) recordUnknownVerificationLog(
+	ctx context.Context,
+	signedDocID *string,
+	submittedHash string,
+	method string,
+	input domain.VerifyFileInput,
+) {
+	_ = s.repoPort.SaveVerificationLog(ctx, &domain.VerificationLogEntity{
+		SignedDocumentID:   signedDocID,
+		SubmittedHash:      submittedHash,
+		VerificationMethod: method,
+		ApiKeyID:           input.ApiKeyID,
+		VerifierIP:         input.VerifierIP,
+		UserAgent:          &input.UserAgent,
+		IsValid:            false,
+		ValidationStatus:   domain.StatusUnknownSignature,
+		VerifiedAt:         time.Now().UTC(),
+	})
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func parsePublicKeyPem(pemStr string) (any, error) {
@@ -350,11 +374,4 @@ func parsePublicKeyPem(pemStr string) (any, error) {
 		return pubKey, nil
 	}
 	return nil, errors.New("unable to parse public key from PEM")
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
