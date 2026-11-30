@@ -1,6 +1,7 @@
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.Retry;
@@ -29,6 +30,7 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
 
     public CryptoEngineGrpcService(
         IConfiguration configuration,
+        IHostEnvironment environment,
         ILogger<CryptoEngineGrpcService> logger)
     {
         _logger = logger;
@@ -39,6 +41,10 @@ public sealed class CryptoEngineGrpcService : ICryptoEngineGrpcService
             throw new InvalidOperationException("Configuration 'CryptoEngine:GrpcEndpoint' is required and cannot be empty.");
         }
         _grpcSharedSecret = configuration["CryptoEngine:GrpcSharedSecret"]?.Trim();
+        if (!environment.IsDevelopment() && string.IsNullOrWhiteSpace(_grpcSharedSecret))
+        {
+            throw new InvalidOperationException("Configuration 'CryptoEngine:GrpcSharedSecret' is required in non-development environments.");
+        }
 
         var channel = GrpcChannel.ForAddress(endpoint);
         _client = new CryptoEngineService.CryptoEngineServiceClient(channel);

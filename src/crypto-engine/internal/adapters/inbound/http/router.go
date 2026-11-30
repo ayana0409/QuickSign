@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	httpSwagger "github.com/swaggo/http-swagger"
@@ -17,6 +18,8 @@ type RouterConfig struct {
 	SignHandler     *SignHandler
 	VerifyHandler   *VerifyHandler
 	DocumentHandler *DocumentHandler
+	// AllowedOrigins restricts CORS Access-Control-Allow-Origin to explicit origins in production.
+	AllowedOrigins []string
 	// DevMode enables the Swagger UI at /swagger/ when true (APP_ENV=development).
 	DevMode bool
 }
@@ -56,7 +59,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		))
 	}
 
-	return corsMiddleware(mux)
+	return corsMiddleware(mux, cfg.AllowedOrigins, cfg.DevMode)
 }
 
 // handleHealth godoc
@@ -76,9 +79,26 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func corsMiddleware(next http.Handler) http.Handler {
+func corsMiddleware(next http.Handler, allowedOrigins []string, devMode bool) http.Handler {
+	allowedSet := make(map[string]struct{}, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		trimmed := strings.TrimRight(strings.TrimSpace(origin), "/")
+		if trimmed != "" {
+			allowedSet[strings.ToLower(trimmed)] = struct{}{}
+		}
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		if devMode && len(allowedSet) == 0 {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		} else if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+			normalized := strings.ToLower(strings.TrimRight(origin, "/"))
+			if _, ok := allowedSet[normalized]; ok {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Add("Vary", "Origin")
+			}
+		}
+
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Document-Code")
 		w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition, X-Document-Code")

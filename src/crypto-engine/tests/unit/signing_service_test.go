@@ -698,4 +698,45 @@ func TestSigningService_S3UploadRetriesAndCompensatingDelete(t *testing.T) {
 		assert.Empty(t, s3.savedObjects)
 		s3.mu.Unlock()
 	})
+
+	t.Run("Close concurrently with SignPdf never panics on closed uploadQueue", func(t *testing.T) {
+		mockVault := newMockVaultKeyStore()
+		_ = mockVault.StorePrivateKey(context.Background(), vaultPath, []byte(keyPEM))
+		baseRepo := NewMockDocumentRepository()
+		baseRepo.Certificates[certId] = &domain.CertificateEntity{
+			ID:           certId,
+			UserID:       userId,
+			SubjectName:  "Concurrent Signer",
+			Algorithm:    domain.AlgorithmRSA2048,
+			PublicKeyPEM: certPEM,
+			VaultKeyPath: vaultPath,
+			Status:       "ACTIVE",
+			IsDefault:    true,
+			NeverExpires: true,
+		}
+
+		s3 := newFlakyS3Storage(0)
+		svc, err := services.NewSigningService(mockVault, baseRepo, &MockPdfCryptoPort{}, &MockJwsCryptoPort{}, "http://localhost")
+		require.NoError(t, err)
+		svc.EnableStorage(s3, 2)
+
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, _ = svc.SignPdf(context.Background(), domain.SignPdfInput{
+					FileContent: []byte("%PDF-1.7\nbody\n"),
+					FileName:    "concurrent.pdf",
+					UserID:      userId,
+				})
+			}()
+		}
+
+		time.Sleep(5 * time.Millisecond)
+		assert.NotPanics(t, func() {
+			svc.Close()
+		})
+		wg.Wait()
+	})
 }

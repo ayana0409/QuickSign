@@ -50,6 +50,8 @@ type SigningService struct {
 	webPortalURL string
 
 	uploadQueue   chan storageUploadTask
+	uploadMu      sync.RWMutex
+	uploadClosed  bool
 	uploadWg      sync.WaitGroup
 	closeOnce     sync.Once
 	retryBackoffs []time.Duration
@@ -84,11 +86,38 @@ func (s *SigningService) SetUploadRetryBackoffs(backoffs []time.Duration) {
 // Close drains pending S3 upload tasks and waits for all background workers to exit cleanly.
 func (s *SigningService) Close() {
 	s.closeOnce.Do(func() {
-		if s.uploadQueue != nil {
-			close(s.uploadQueue)
+		s.uploadMu.Lock()
+		s.uploadClosed = true
+		queue := s.uploadQueue
+		s.uploadQueue = nil
+		if queue != nil {
+			close(queue)
+		}
+		s.uploadMu.Unlock()
+
+		if queue != nil {
 			s.uploadWg.Wait()
 		}
 	})
+}
+
+func (s *SigningService) enqueueUploadTask(task storageUploadTask) {
+	s.uploadMu.RLock()
+	defer s.uploadMu.RUnlock()
+
+	if s.uploadClosed || s.storagePort == nil || s.uploadQueue == nil {
+		return
+	}
+
+	timer := time.NewTimer(defaultUploadEnqueueWait)
+	defer timer.Stop()
+
+	select {
+	case s.uploadQueue <- task:
+	case <-timer.C:
+		log.Printf("[ERROR] S3 upload queue saturated after %s; skipping persistence for docId=%s docCode=%s",
+			defaultUploadEnqueueWait, task.docID, task.docCode)
+	}
 }
 
 func (s *SigningService) runUploadWorker() {
@@ -281,22 +310,15 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 	}
 
 	// Offload S3 upload to bounded background worker pool with short bounded wait so transient spikes don't drop files.
-	if s.storagePort != nil && s.uploadQueue != nil {
+	if s.storagePort != nil {
 		contentCopy := make([]byte, len(signedBytes))
 		copy(contentCopy, signedBytes)
-		timer := time.NewTimer(defaultUploadEnqueueWait)
-		select {
-		case s.uploadQueue <- storageUploadTask{
+		s.enqueueUploadTask(storageUploadTask{
 			docID:   docEntity.ID,
 			userID:  input.UserID,
 			docCode: docCode,
 			content: contentCopy,
-		}:
-			timer.Stop()
-		case <-timer.C:
-			log.Printf("[ERROR] S3 upload queue saturated after %s; skipping persistence for docId=%s docCode=%s",
-				defaultUploadEnqueueWait, docEntity.ID, docCode)
-		}
+		})
 	}
 
 	return &domain.SignPdfOutput{

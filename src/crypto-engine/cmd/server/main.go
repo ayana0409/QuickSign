@@ -231,6 +231,7 @@ func main() {
 			SignHandler:     signHandler,
 			VerifyHandler:   verifyHandler,
 			DocumentHandler: documentHandler,
+			AllowedOrigins:  cfg.CORSAllowedOrigins,
 			DevMode:         cfg.IsDevelopment(),
 		})
 
@@ -248,7 +249,7 @@ func main() {
 	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
-		log.Printf("[INFO] QuickSign Crypto Engine gRPC server listening on :%d", cfg.GRPCPort)
+		log.Printf("[INFO] QuickSign Crypto Engine gRPC server listening on %s", grpcListenAddr)
 		if err := grpcServer.Serve(grpcListener); err != nil && err != grpc.ErrServerStopped {
 			log.Fatalf("[FATAL] gRPC server terminated with error: %v", err)
 		}

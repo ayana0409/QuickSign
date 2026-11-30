@@ -84,6 +84,11 @@ func (h *VerifyHandler) HandleVerifyFile(w http.ResponseWriter, r *http.Request)
 			WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Failed to parse multipart verification payload.", nil)
 			return
 		}
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 		file, header, err := r.FormFile("file")
 		if err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Multipart field 'file' is required.", nil)
@@ -93,6 +98,10 @@ func (h *VerifyHandler) HandleVerifyFile(w http.ResponseWriter, r *http.Request)
 		bytes, readErr := io.ReadAll(file)
 		if readErr != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Unable to read uploaded file.", nil)
+			return
+		}
+		if int64(len(bytes)) > MaxPdfUploadBytes {
+			WriteError(w, http.StatusRequestEntityTooLarge, "INVALID_PAYLOAD", "Verification payload exceeds the 25 MB maximum size limit.", nil)
 			return
 		}
 		fileBytes = bytes

@@ -295,7 +295,9 @@ public static class HostConfigurationExtensions
         {
             // Match CurrentUserService.IsAdmin: case-insensitive, comma-separated role claim support for Admin & sso-admin
             options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
-                policy.RequireAssertion(ctx =>
+                policy
+                    .RequireAuthenticatedUser()
+                    .RequireAssertion(ctx =>
                     ctx.User.Claims
                         .Where(c => c.Type == "role"
                             || c.Type == ClaimTypes.Role

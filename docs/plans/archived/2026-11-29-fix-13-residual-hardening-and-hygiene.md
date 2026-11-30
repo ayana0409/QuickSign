@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-29-FIX-13-RESIDUAL-HARDENING-AND-HYGIENE`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-29-fix-13-residual-hardening-and-hygiene.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa chỉnh sửa mã nguồn)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai và kiểm thử thành công)*
 * **Mức Độ Ưu Tiên:** `MEDIUM` (Bịt kín các edge case DoS/shutdown/CORS, xử lý 3 cảnh báo CVE High `NU1903` và khôi phục `npm run lint`)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/crypto-engine/` — `internal/adapters/inbound/http/sign_handler.go`, `verify_handler.go`, `router.go`, `http_helpers.go`, `internal/core/services/signing_service.go`, `internal/config/config.go`, `cmd/server/main.go`, `.env.example`, và unit tests.
@@ -81,16 +81,16 @@
 ---
 
 ## 6. Execution Checklist
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Go Hardening):** Bọc `MaxBytesReader` cho `HandleSignJson`, check chính xác `MaxPdfUploadBytes` & `defer MultipartForm.RemoveAll()` cho `HandleSignPdf`/`HandleVerifyFile`, thêm `uploadMu`/`uploadClosed` trong `SigningService`, cấu hình `CORS_ALLOWED_ORIGINS` trong `config.go`/`router.go`, sửa log `grpcListenAddr` trong `main.go`.
-- [ ] **Bước 2 (.NET Auth & Fail-Fast):** Thêm `RequireAuthenticatedUser()` cho policy `AdminOnly`; fail-fast `GrpcSharedSecret` trong `CryptoEngineGrpcService` khi `!IsDevelopment()`.
-- [ ] **Bước 3 (.NET Remove AutoMapper CVE & EF Core Warning):** Tạo `QuickSignMappings.cs`, thay thế `IMapper` trong các AppService & test, gỡ `AutoMapper` khỏi `QuickSign.Application.csproj`, đồng bộ phiên bản EF Core `10.0.15`.
-- [ ] **Bước 4 (Next.js ESLint):** Tạo `src/web/eslint.config.mjs` và đảm bảo `npm run lint` pass sạch.
-- [ ] **Bước 5 (Full Pre-Handover Verification):**
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Go Hardening):** Bọc `MaxBytesReader` cho `HandleSignJson`, check chính xác `MaxPdfUploadBytes` & `defer MultipartForm.RemoveAll()` cho `HandleSignPdf`/`HandleVerifyFile`, thêm `uploadMu`/`uploadClosed` trong `SigningService`, cấu hình `CORS_ALLOWED_ORIGINS` trong `config.go`/`router.go`, sửa log `grpcListenAddr` trong `main.go`.
+- [x] **Bước 2 (.NET Auth & Fail-Fast):** Thêm `RequireAuthenticatedUser()` cho policy `AdminOnly`; fail-fast `GrpcSharedSecret` trong `CryptoEngineGrpcService` khi `!IsDevelopment()`.
+- [x] **Bước 3 (.NET Remove AutoMapper CVE & EF Core Warning):** Tạo `QuickSignMappings.cs`, thay thế `IMapper` trong các AppService & test, gỡ `AutoMapper` khỏi `QuickSign.Application.csproj`, đồng bộ phiên bản EF Core `10.0.15`.
+- [x] **Bước 4 (Next.js ESLint):** Tạo `src/web/eslint.config.mjs` và đảm bảo `npm run lint` pass sạch.
+- [x] **Bước 5 (Full Pre-Handover Verification):**
   - Go: `go vet ./...` & `go test ./...`
   - .NET: `dotnet build QuickSign.sln --configuration Release` (**0 Warning, 0 Error**) & `dotnet test QuickSign.sln -c Release`
   - Next.js: `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run build`
-- [ ] **Bước 6 (Handover):** Đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
+- [x] **Bước 6 (Handover):** Đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
 
 ---
 

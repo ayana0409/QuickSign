@@ -64,6 +64,11 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "INVALID_PDF_FORMAT", "Failed to parse multipart/form-data payload.", nil)
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -75,6 +80,10 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 	fileBytes, err := io.ReadAll(file)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "INVALID_PDF_FORMAT", "Unable to read uploaded file stream.", nil)
+		return
+	}
+	if int64(len(fileBytes)) > MaxPdfUploadBytes {
+		WriteError(w, http.StatusRequestEntityTooLarge, "INVALID_PAYLOAD", "Uploaded PDF exceeds the 25 MB maximum size limit.", nil)
 		return
 	}
 
@@ -165,8 +174,13 @@ func (h *SignHandler) HandleSignJson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, MaxJsonSignRequestBytes)
 	var req signJsonRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if isRequestTooLargeError(err) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "INVALID_PAYLOAD", "JSON payload exceeds the 5 MB maximum size limit.", nil)
+			return
+		}
 		WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "Invalid JSON request body.", nil)
 		return
 	}

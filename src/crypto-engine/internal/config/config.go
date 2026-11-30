@@ -34,7 +34,8 @@ type Config struct {
 	S3SecretKey     string
 	S3UseSSL          bool
 	S3PathStyle       bool
-	TrustedProxyCIDRs []string
+	TrustedProxyCIDRs  []string
+	CORSAllowedOrigins []string
 }
 
 // LoadConfig reads configuration from .env (if present) and environment variables.
@@ -77,7 +78,8 @@ func LoadConfig() (*Config, error) {
 		S3SecretKey:     getEnv("S3_SECRET_KEY", ""),
 		S3UseSSL:          getEnvBool("S3_USE_SSL", strings.HasPrefix(strings.ToLower(getEnv("S3_ENDPOINT", "")), "https://")),
 		S3PathStyle:       getEnvBool("S3_PATH_STYLE", true),
-		TrustedProxyCIDRs: parseCSV(getEnv("TRUSTED_PROXY_CIDRS", "")),
+		TrustedProxyCIDRs:  parseCSV(getEnv("TRUSTED_PROXY_CIDRS", "")),
+		CORSAllowedOrigins: parseCSV(getEnv("CORS_ALLOWED_ORIGINS", "")),
 	}
 
 	return cfg, nil

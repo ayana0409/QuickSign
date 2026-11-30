@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
 using QuickSign.Domain.Exceptions;
@@ -18,6 +19,29 @@ public sealed class CryptoEngineGrpcServiceTests
 {
     private readonly Mock<ILogger<CryptoEngineGrpcService>> _loggerMock = new();
 
+    private static IHostEnvironment CreateEnvironment(string environmentName = "Development")
+    {
+        var mock = new Mock<IHostEnvironment>();
+        mock.SetupGet(e => e.EnvironmentName).Returns(environmentName);
+        return mock.Object;
+    }
+
+    [Fact]
+    public void Constructor_InProductionWithoutGrpcSharedSecret_ThrowsInvalidOperationException()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CryptoEngine:GrpcEndpoint"] = "http://127.0.0.1:50051"
+            })
+            .Build();
+
+        Action act = () => _ = new CryptoEngineGrpcService(configuration, CreateEnvironment(Environments.Production), _loggerMock.Object);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*GrpcSharedSecret*");
+    }
+
     [Fact]
     public async Task GenerateCertificateKeyPairAsync_WhenServerUnavailable_RetriesAndThrowsServiceUnavailableException()
     {
@@ -30,7 +54,7 @@ public sealed class CryptoEngineGrpcServiceTests
             .AddInMemoryCollection(inMemorySettings)
             .Build();
 
-        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        var service = new CryptoEngineGrpcService(configuration, CreateEnvironment(), _loggerMock.Object);
 
         // Act
         Func<Task> act = async () => await service.GenerateCertificateKeyPairAsync(
@@ -60,7 +84,7 @@ public sealed class CryptoEngineGrpcServiceTests
             .AddInMemoryCollection(inMemorySettings)
             .Build();
 
-        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        var service = new CryptoEngineGrpcService(configuration, CreateEnvironment(), _loggerMock.Object);
 
         // Act: Compensating transaction should catch exception, log critical, and return false
         var result = await service.DeleteCertificateKeyPairAsync("quicksign-test/users/test-user/keys/orphan-key");
@@ -78,7 +102,7 @@ public sealed class CryptoEngineGrpcServiceTests
             .Build();
 
         // Act
-        Action act = () => _ = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        Action act = () => _ = new CryptoEngineGrpcService(configuration, CreateEnvironment(), _loggerMock.Object);
 
         // Assert: Fail-Fast check on startup
         act.Should().Throw<InvalidOperationException>()
@@ -96,7 +120,7 @@ public sealed class CryptoEngineGrpcServiceTests
             })
             .Build();
 
-        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        var service = new CryptoEngineGrpcService(configuration, CreateEnvironment(), _loggerMock.Object);
         var metadata = service.BuildAuthMetadata();
 
         metadata.Should().NotBeNull();
@@ -113,7 +137,7 @@ public sealed class CryptoEngineGrpcServiceTests
             })
             .Build();
 
-        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        var service = new CryptoEngineGrpcService(configuration, CreateEnvironment(), _loggerMock.Object);
         service.BuildAuthMetadata().Should().BeNull();
     }
 
@@ -152,7 +176,7 @@ public sealed class CryptoEngineGrpcServiceTests
             .AddInMemoryCollection(inMemorySettings)
             .Build();
 
-        var service = new CryptoEngineGrpcService(configuration, _loggerMock.Object);
+        var service = new CryptoEngineGrpcService(configuration, CreateEnvironment(), _loggerMock.Object);
         var certId = Guid.NewGuid();
         const string userId = "test-dotnet-go-integration";
 
