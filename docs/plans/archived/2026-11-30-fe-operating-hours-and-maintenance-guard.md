@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-30-FE-OPERATING-HOURS-AND-MAINTENANCE`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-30-fe-operating-hours-and-maintenance-guard.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa chỉnh sửa mã nguồn)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai và kiểm thử thành công)*
 * **Mức Độ Ưu Tiên:** `HIGH` (Kiểm soát vận hành nội bộ, tiết kiệm tài nguyên ngoài giờ và ngăn tuyệt đối mọi request khi hệ thống nghỉ/bảo trì)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/web/` — `src/lib/operating-schedule.ts` (mới), `src/components/providers/app-guard.tsx` (mới), `src/app/layout.tsx`, `src/services/http/dotnetHttpClient.ts`, `src/services/http/goCryptoHttpClient.ts`, `src/app/api/auth/login/route.ts`, `src/app/api/auth/refresh/route.ts`, `src/locales/{vi,en}/common.json`, `src/locales/{vi,en}/errors.json`, `.env.example`, và unit tests (`tests/operating-schedule.test.ts`, `tests/app-guard-http.test.ts`).
@@ -66,12 +66,12 @@ Cập nhật bảng tại `docs/error_codes.md` và `src/web/src/locales/{vi,en}
 ---
 
 ## 6. Execution Checklist
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Core Logic & Error Codes):** Tạo `src/web/src/lib/operating-schedule.ts`; cập nhật `docs/error_codes.md` và `src/web/src/locales/{vi,en}/errors.json`, `common.json`, `.env.example`.
-- [ ] **Bước 2 (AppGuard UI & RootLayout):** Tạo `src/web/src/components/providers/app-guard.tsx` (Double-Bezel `MaintenanceView`, `OffHoursView`, `ShutdownWarningBanner`, `LanguageSwitcher`); cập nhật `src/web/src/app/layout.tsx`.
-- [ ] **Bước 3 (HTTP & BFF Request Guards):** Tích hợp `assertSystemOperating()` vào `dotnetHttpClient.ts`, `goCryptoHttpClient.ts`, và guard runtime vào `/api/auth/login` + `/api/auth/refresh`.
-- [ ] **Bước 4 (Testing & Pre-Handover Verification):** Viết unit tests (`operating-schedule.test.ts`, `app-guard-http.test.ts`); chạy `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run build`.
-- [ ] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Core Logic & Error Codes):** Tạo `src/web/src/lib/operating-schedule.ts`; cập nhật `docs/error_codes.md` và `src/web/src/locales/{vi,en}/errors.json`, `common.json`, `.env.example`.
+- [x] **Bước 2 (AppGuard UI & RootLayout):** Tạo `src/web/src/components/providers/app-guard.tsx` (Double-Bezel `MaintenanceView`, `OffHoursView`, `ShutdownWarningBanner`, `LanguageSwitcher`); cập nhật `src/web/src/app/layout.tsx`.
+- [x] **Bước 3 (HTTP & BFF Request Guards):** Tích hợp `assertSystemOperating()` vào `dotnetHttpClient.ts`, `goCryptoHttpClient.ts`, và guard runtime vào `/api/auth/login` + `/api/auth/refresh`.
+- [x] **Bước 4 (Testing & Pre-Handover Verification):** Viết unit tests (`operating-schedule.test.ts`, `app-guard-http.test.ts`); chạy `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run build`.
+- [x] **Bước 5 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
 
 ---
 

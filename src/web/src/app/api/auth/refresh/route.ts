@@ -8,6 +8,10 @@ import {
   SESSION_COOKIE_NAME,
   setChunkedHttpOnlyCookie,
 } from "@/app/api/auth/_cookie-store";
+import {
+  evaluateOperatingStatus,
+  readServerOperatingConfig,
+} from "@/lib/operating-schedule";
 
 const DOTNET_API_URL =
   process.env.DOTNET_API_URL ??
@@ -46,6 +50,18 @@ async function parseForceFlag(request: NextRequest): Promise<boolean> {
 }
 
 export async function POST(request: NextRequest) {
+  const guard = evaluateOperatingStatus(readServerOperatingConfig(), Date.now());
+  if (guard.isBlocked && guard.errorCode) {
+    return NextResponse.json(
+      {
+        errorCode: guard.errorCode,
+        httpStatus: 503,
+        timestamp: new Date().toISOString(),
+      },
+      { status: 503 }
+    );
+  }
+
   const forceRefresh = await parseForceFlag(request);
   const cookieStore = await cookies();
   const refreshToken = getChunkedHttpOnlyCookie(cookieStore, REFRESH_COOKIE_NAME);

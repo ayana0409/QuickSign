@@ -1,3 +1,4 @@
+import { assertSystemOperating } from "@/lib/operating-schedule";
 import { isJwtNearExpiry, tokenMemory } from "@/lib/token-memory";
 import {
   ApiClientError,
@@ -35,6 +36,8 @@ function setActiveRefreshPromise(promise: Promise<string | null> | null): void {
 export async function refreshAccessTokenSingleFlight(
   options: RefreshOptions = {}
 ): Promise<string | null> {
+  assertSystemOperating();
+
   const existing = getActiveRefreshPromise();
   if (existing) {
     return existing;
@@ -107,6 +110,8 @@ async function request<T>(
   body?: unknown,
   options: RequestOptions = {}
 ): Promise<T> {
+  assertSystemOperating();
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };

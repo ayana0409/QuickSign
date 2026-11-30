@@ -41,6 +41,8 @@
   "DATABASE_ERROR": "Lỗi truy vấn cơ sở dữ liệu.",
   "STORAGE_CLEANUP_FAILED": "Hiện chưa thể dọn bản lưu cũ. Vui lòng thử lại sau ít phút.",
   "STORAGE_CLEANUP_ALREADY_RUNNING": "Đang có một đợt dọn khác diễn ra. Vui lòng chờ xong rồi thử lại.",
+  "SYSTEM_MAINTENANCE": "QuickSign đang tạm dừng để bảo trì. Vui lòng quay lại sau ít phút.",
+  "SYSTEM_OFF_HOURS": "Hệ thống đang ngoài giờ phục vụ. Vui lòng quay lại vào giờ hoạt động.",
   "NETWORK_ERROR": "Không thể kết nối tới máy chủ. Vui lòng kiểm tra đường truyền mạng.",
   "UNKNOWN_ERROR": "Đã xảy ra lỗi không mong muốn. Vui lòng thử lại."
 }

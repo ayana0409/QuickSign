@@ -41,6 +41,8 @@
   "DATABASE_ERROR": "Database operation failed.",
   "STORAGE_CLEANUP_FAILED": "Unable to clear old copies right now. Please try again shortly.",
   "STORAGE_CLEANUP_ALREADY_RUNNING": "Another cleanup is already in progress. Please wait until it finishes.",
+  "SYSTEM_MAINTENANCE": "QuickSign is temporarily offline for maintenance. Please try again shortly.",
+  "SYSTEM_OFF_HOURS": "QuickSign is currently outside operating hours. Please return when service resumes.",
   "NETWORK_ERROR": "Unable to reach the server. Please check your network connection.",
   "UNKNOWN_ERROR": "An unexpected error occurred. Please try again."
 }

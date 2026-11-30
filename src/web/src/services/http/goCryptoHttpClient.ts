@@ -1,3 +1,4 @@
+import { assertSystemOperating } from "@/lib/operating-schedule";
 import { isJwtNearExpiry, tokenMemory } from "@/lib/token-memory";
 import {
   ApiClientError,
@@ -59,6 +60,8 @@ async function executeFetch(
   credentials: RequestCredentials,
   options: GoRequestOptions
 ): Promise<Response> {
+  assertSystemOperating();
+
   try {
     return await fetch(`${GO_CRYPTO_BASE_URL}${path}`, {
       method,
@@ -113,6 +116,8 @@ async function requestAuthenticated(
   contentType: string | undefined,
   options: GoRequestOptions = {}
 ): Promise<Response> {
+  assertSystemOperating();
+
   const headers: Record<string, string> = {};
   if (contentType) {
     headers["Content-Type"] = contentType;

@@ -10,5 +10,22 @@
   "roleUser": "Member",
   "roleAdmin": "Administrator",
   "collapseSidebar": "Collapse sidebar",
-  "expandSidebar": "Expand sidebar"
+  "expandSidebar": "Expand sidebar",
+  "guard": {
+    "maintenanceBadge": "Maintenance",
+    "maintenanceTitle": "QuickSign is under maintenance",
+    "maintenanceDescription": "We are taking a short break to keep everything running smoothly. Please check back in a few minutes.",
+    "offHoursBadge": "After hours",
+    "offHoursTitle": "We'll be back soon",
+    "offHoursDescription": "QuickSign is currently taking a scheduled pause outside operating hours. Your documents and signatures remain safe.",
+    "operatingHoursLabel": "Operating hours",
+    "currentTimeLabel": "Current time",
+    "timezoneNote": "Vietnam time (GMT+7)",
+    "statusNote": "All signed documents stay safe and verifiable when service resumes.",
+    "retryHint": "This page will unlock automatically once service reopens.",
+    "shutdownWarningPrefix": "QuickSign will pause for the day in",
+    "shutdownWarningMinutes": "min",
+    "shutdownWarningAt": "at",
+    "dismissWarning": "Dismiss"
+  }
 }

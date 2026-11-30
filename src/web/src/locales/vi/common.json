@@ -10,5 +10,22 @@
   "roleUser": "Thành viên",
   "roleAdmin": "Quản trị viên",
   "collapseSidebar": "Thu gọn thanh điều hướng",
-  "expandSidebar": "Mở rộng thanh điều hướng"
+  "expandSidebar": "Mở rộng thanh điều hướng",
+  "guard": {
+    "maintenanceBadge": "Bảo trì hệ thống",
+    "maintenanceTitle": "QuickSign đang được bảo trì",
+    "maintenanceDescription": "Hệ thống đang tạm ngưng trong ít phút để nâng cấp và hoàn thiện trải nghiệm. Bạn vui lòng quay lại sau nhé.",
+    "offHoursBadge": "Ngoài giờ phục vụ",
+    "offHoursTitle": "Hẹn gặp bạn vào giờ mở cửa",
+    "offHoursDescription": "QuickSign hiện đang tạm nghỉ ngoài khung giờ hoạt động. Toàn bộ tài liệu và chữ ký của bạn vẫn được giữ nguyên vẹn.",
+    "operatingHoursLabel": "Giờ hoạt động",
+    "currentTimeLabel": "Thời gian hiện tại",
+    "timezoneNote": "Múi giờ Việt Nam (GMT+7)",
+    "statusNote": "Mọi tài liệu đã ký vẫn an toàn và có thể tra cứu khi hệ thống mở lại.",
+    "retryHint": "Trang sẽ tự động mở lại ngay khi đến giờ phục vụ.",
+    "shutdownWarningPrefix": "QuickSign sẽ tạm nghỉ sau",
+    "shutdownWarningMinutes": "phút",
+    "shutdownWarningAt": "vào lúc",
+    "dismissWarning": "Ẩn thông báo"
+  }
 }
