@@ -16,6 +16,8 @@ const (
 	MaxPdfUploadBytes int64 = 25 << 20
 	// MaxUploadRequestBytes adds 1 MB for multipart/form-data boundaries and metadata fields.
 	MaxUploadRequestBytes int64 = MaxPdfUploadBytes + (1 << 20)
+	// MaxJsonSignRequestBytes caps JSON signing request bodies at 5 MB to prevent memory exhaustion.
+	MaxJsonSignRequestBytes int64 = 5 << 20
 )
 
 func isRequestTooLargeError(err error) bool {

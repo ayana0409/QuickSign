@@ -125,4 +125,99 @@ func TestHttpHandlers_MaxUploadBytes_RejectsOversizedRequestsWith413(t *testing.
 		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
 		assert.Contains(t, rec.Body.String(), "INVALID_PAYLOAD")
 	})
+
+	t.Run("HandleSignPdf rejects 25 MB + 1 byte PDF inside multipart under MaxUploadRequestBytes", func(t *testing.T) {
+		handler := httpAdapter.NewSignHandler(&noopSigningUseCase{})
+		justOverPdfLimit := bytes.Repeat([]byte("P"), int(httpAdapter.MaxPdfUploadBytes)+1)
+
+		var mpBuf bytes.Buffer
+		writer := multipart.NewWriter(&mpBuf)
+		part, err := writer.CreateFormFile("file", "just-over.pdf")
+		require.NoError(t, err)
+		_, err = part.Write(justOverPdfLimit)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/sign/pdf", &mpBuf)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req = req.WithContext(context.WithValue(req.Context(), httpAdapter.UserIDContextKey, "user-size-02"))
+		rec := httptest.NewRecorder()
+
+		handler.HandleSignPdf(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.Contains(t, rec.Body.String(), "INVALID_PAYLOAD")
+	})
+
+	t.Run("HandleVerifyFile rejects 25 MB + 1 byte PDF inside multipart under MaxUploadRequestBytes", func(t *testing.T) {
+		handler := httpAdapter.NewVerifyHandler(&captureVerifyUseCase{})
+		justOverPdfLimit := bytes.Repeat([]byte("V"), int(httpAdapter.MaxPdfUploadBytes)+1)
+
+		var mpBuf bytes.Buffer
+		writer := multipart.NewWriter(&mpBuf)
+		part, err := writer.CreateFormFile("file", "just-over-verify.pdf")
+		require.NoError(t, err)
+		_, err = part.Write(justOverPdfLimit)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/verify/file", &mpBuf)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		rec := httptest.NewRecorder()
+
+		handler.HandleVerifyFile(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.Contains(t, rec.Body.String(), "INVALID_PAYLOAD")
+	})
+
+	t.Run("HandleSignJson rejects payload exceeding MaxJsonSignRequestBytes with 413 INVALID_PAYLOAD", func(t *testing.T) {
+		handler := httpAdapter.NewSignHandler(&noopSigningUseCase{})
+		oversizedJson := append([]byte(`{"payload":{"data":"`), bytes.Repeat([]byte("a"), int(httpAdapter.MaxJsonSignRequestBytes)+128)...)
+		oversizedJson = append(oversizedJson, []byte(`"}}`)...)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/sign/json", bytes.NewReader(oversizedJson))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(context.WithValue(req.Context(), httpAdapter.UserIDContextKey, "user-json-01"))
+		rec := httptest.NewRecorder()
+
+		handler.HandleSignJson(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.Contains(t, rec.Body.String(), "INVALID_PAYLOAD")
+	})
+}
+
+func TestRouter_CorsAllowedOrigins(t *testing.T) {
+	t.Run("production restricts CORS to configured origins and sets Vary: Origin", func(t *testing.T) {
+		router := httpAdapter.NewRouter(httpAdapter.RouterConfig{
+			AllowedOrigins: []string{"https://quicksign.thuandd.io.vn"},
+			DevMode:        false,
+		})
+
+		allowedReq := httptest.NewRequest(http.MethodGet, "/health", nil)
+		allowedReq.Header.Set("Origin", "https://quicksign.thuandd.io.vn")
+		allowedRec := httptest.NewRecorder()
+		router.ServeHTTP(allowedRec, allowedReq)
+		assert.Equal(t, "https://quicksign.thuandd.io.vn", allowedRec.Header().Get("Access-Control-Allow-Origin"))
+		assert.Equal(t, "Origin", allowedRec.Header().Get("Vary"))
+
+		unknownReq := httptest.NewRequest(http.MethodGet, "/health", nil)
+		unknownReq.Header.Set("Origin", "https://evil.example.com")
+		unknownRec := httptest.NewRecorder()
+		router.ServeHTTP(unknownRec, unknownReq)
+		assert.Empty(t, unknownRec.Header().Get("Access-Control-Allow-Origin"))
+	})
+
+	t.Run("development with empty allowlist falls back to wildcard", func(t *testing.T) {
+		router := httpAdapter.NewRouter(httpAdapter.RouterConfig{
+			DevMode: true,
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/health", nil)
+		req.Header.Set("Origin", "http://localhost:3000")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
+	})
 }
