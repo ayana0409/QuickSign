@@ -1,4 +1,3 @@
-using AutoMapper;
 using FluentAssertions;
 using Moq;
 using QuickSign.Application.Contracts.DTOs.Admin;
@@ -25,7 +24,6 @@ public class AdminAppServiceTests
     private readonly Mock<IApiKeyRepository> _apiKeyRepositoryMock = new();
     private readonly Mock<IStorageCleanupJobQueue> _storageCleanupJobQueueMock = new();
     private readonly Mock<ICurrentUserService> _currentUserServiceMock = new();
-    private readonly Mock<IMapper> _mapperMock = new();
 
     private AdminAppService CreateService()
     {
@@ -35,8 +33,7 @@ public class AdminAppServiceTests
             _certificateRepositoryMock.Object,
             _apiKeyRepositoryMock.Object,
             _storageCleanupJobQueueMock.Object,
-            _currentUserServiceMock.Object,
-            _mapperMock.Object
+            _currentUserServiceMock.Object
         );
     }
 
@@ -120,9 +117,6 @@ public class AdminAppServiceTests
         _certificateRepositoryMock
             .Setup(r => r.GetPagedListAsync(CertificateStatusType.Active, "Acme", 0, 100, It.IsAny<CancellationToken>()))
             .ReturnsAsync([cert]);
-        _mapperMock
-            .Setup(m => m.Map<IReadOnlyList<CertificateResponseDto>>(It.IsAny<IReadOnlyList<Certificate>>()))
-            .Returns([dto]);
 
         var service = CreateService();
 

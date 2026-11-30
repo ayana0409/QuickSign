@@ -1,4 +1,3 @@
-using AutoMapper;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -24,7 +23,6 @@ public class CertificateAppServiceTests
     private readonly Mock<ICacheService> _cacheServiceMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly Mock<ILogger<CertificateAppService>> _loggerMock = new();
-    private readonly Mock<IMapper> _mapperMock = new();
 
     private const string CurrentUserId = "usr_01HXYZ987654321";
 
@@ -45,7 +43,6 @@ public class CertificateAppServiceTests
             _currentUserServiceMock.Object,
             _cacheServiceMock.Object,
             _unitOfWorkMock.Object,
-            _mapperMock.Object,
             _loggerMock.Object
         );
     }
@@ -284,8 +281,6 @@ public class CertificateAppServiceTests
             CreatedAt = sampleCert.CreatedAt
         };
 
-        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(sampleCert)).Returns(expectedDto);
-
         var service = CreateService();
 
         // Act
@@ -355,9 +350,6 @@ public class CertificateAppServiceTests
             .ReturnsAsync(newDefault);
         _certificateRepositoryMock.Setup(r => r.FindDefaultActiveByUserIdAsync(CurrentUserId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(oldDefault);
-
-        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(newDefault))
-            .Returns(new CertificateResponseDto { Id = newDefaultId, IsDefault = true, NeverExpires = true });
 
         var service = CreateService();
 
@@ -506,8 +498,6 @@ public class CertificateAppServiceTests
                 true,
                 It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(newCert);
-        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(newCert))
-            .Returns(new CertificateResponseDto { Id = newCert.Id, IsDefault = true, NeverExpires = true });
 
         var service = CreateService();
 
@@ -643,8 +633,6 @@ public class CertificateAppServiceTests
                 true,
                 It.IsAny<SigningAppearance?>()))
             .ReturnsAsync(autoCert);
-        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(autoCert))
-            .Returns(new CertificateResponseDto { Id = autoCert.Id, IsDefault = true, NeverExpires = true });
 
         var service = CreateService();
 
@@ -685,9 +673,6 @@ public class CertificateAppServiceTests
             },
             IncludeVerifyLink = true
         };
-
-        _mapperMock.Setup(m => m.Map<CertificateResponseDto>(cert))
-            .Returns(new CertificateResponseDto { Id = certId, SigningAppearance = dto });
 
         var service = CreateService();
 
@@ -847,12 +832,9 @@ public class CertificateAppServiceTests
     }
 
     [Fact]
-    public void AutoMapper_WhenActiveCertificatePastExpiresAt_ShouldMapEffectiveStatusAsExpired()
+    public void QuickSignMappings_WhenActiveCertificatePastExpiresAt_ShouldMapEffectiveStatusAsExpired()
     {
         // Arrange
-        var mapperConfig = new MapperConfiguration(cfg => cfg.AddProfile<QuickSignApplicationAutoMapperProfile>());
-        var mapper = mapperConfig.CreateMapper();
-
         var expiredCert = new Certificate(
             Guid.NewGuid(),
             CurrentUserId,
@@ -876,8 +858,8 @@ public class CertificateAppServiceTests
             neverExpires: true);
 
         // Act
-        var expiredDto = mapper.Map<CertificateResponseDto>(expiredCert);
-        var activeDto = mapper.Map<CertificateResponseDto>(nonExpiringCert);
+        var expiredDto = expiredCert.ToDto();
+        var activeDto = nonExpiringCert.ToDto();
 
         // Assert
         expiredDto.Status.Should().Be(CertificateStatusType.Expired);

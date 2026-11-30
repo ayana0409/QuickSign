@@ -1,8 +1,8 @@
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.Infrastructure;
 using QuickSign.Application.Contracts.Services;
+using QuickSign.Application.Mappings;
 using QuickSign.Domain.Certificates;
 using QuickSign.Domain.Exceptions;
 using QuickSign.Domain.Repositories;
@@ -23,7 +23,6 @@ public sealed class CertificateAppService : ICertificateAppService
     private readonly ICurrentUserService _currentUserService;
     private readonly ICacheService _cacheService;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IMapper _mapper;
     private readonly ILogger<CertificateAppService> _logger;
 
     public CertificateAppService(
@@ -33,7 +32,6 @@ public sealed class CertificateAppService : ICertificateAppService
         ICurrentUserService currentUserService,
         ICacheService cacheService,
         IUnitOfWork unitOfWork,
-        IMapper mapper,
         ILogger<CertificateAppService> logger)
     {
         _certificateManager = certificateManager;
@@ -42,7 +40,6 @@ public sealed class CertificateAppService : ICertificateAppService
         _currentUserService = currentUserService;
         _cacheService = cacheService;
         _unitOfWork = unitOfWork;
-        _mapper = mapper;
         _logger = logger;
     }
 
@@ -145,7 +142,7 @@ public sealed class CertificateAppService : ICertificateAppService
             }
 
             _logger.LogInformation("Successfully issued Certificate {CertId} for User {UserId}.", certId, userId);
-            return _mapper.Map<CertificateResponseDto>(certificate);
+            return certificate.ToDto();
         }
         catch (Exception ex)
         {
@@ -199,7 +196,7 @@ public sealed class CertificateAppService : ICertificateAppService
 
         if (certificate.IsDefault)
         {
-            return _mapper.Map<CertificateResponseDto>(certificate);
+            return certificate.ToDto();
         }
 
         Guid? previousDefaultId = null;
@@ -227,7 +224,7 @@ public sealed class CertificateAppService : ICertificateAppService
         await _cacheService.RemoveAsync($"cert:{certificate.Id}", cancellationToken);
 
         _logger.LogInformation("Certificate {CertId} set as default for User {UserId}.", certificateId, userId);
-        return _mapper.Map<CertificateResponseDto>(certificate);
+        return certificate.ToDto();
     }
 
     public async Task<RotateCertificateResponseDto> RotateDefaultCertificateAsync(
@@ -370,7 +367,7 @@ public sealed class CertificateAppService : ICertificateAppService
         return new RotateCertificateResponseDto
         {
             RevokedCertificateId = oldCertificate.Id,
-            NewDefaultCertificate = _mapper.Map<CertificateResponseDto>(newCertificate)
+            NewDefaultCertificate = newCertificate.ToDto()
         };
     }
 
@@ -411,7 +408,7 @@ public sealed class CertificateAppService : ICertificateAppService
         await _cacheService.RemoveAsync($"cert:{certificate.Id}", cancellationToken);
 
         _logger.LogInformation("Updated signing appearance for Certificate {CertId} by User {UserId}.", certificateId, userId);
-        return _mapper.Map<CertificateResponseDto>(certificate);
+        return certificate.ToDto();
     }
 
     public async Task RevokeCertificateAsync(
@@ -502,7 +499,7 @@ public sealed class CertificateAppService : ICertificateAppService
         var existing = await _certificateRepository.FindDefaultActiveByUserIdAsync(normalizedUserId, cancellationToken);
         if (existing is not null)
         {
-            return _mapper.Map<CertificateResponseDto>(existing);
+            return existing.ToDto();
         }
 
         var certId = Guid.NewGuid();
@@ -555,7 +552,7 @@ public sealed class CertificateAppService : ICertificateAppService
                 certId,
                 normalizedUserId);
 
-            return _mapper.Map<CertificateResponseDto>(certificate);
+            return certificate.ToDto();
         }
         catch (Exception ex)
         {
@@ -569,7 +566,7 @@ public sealed class CertificateAppService : ICertificateAppService
                     "Concurrent auto-provisioning resolved for User {UserId}; reusing Certificate {CertId}.",
                     normalizedUserId,
                     winner.Id);
-                return _mapper.Map<CertificateResponseDto>(winner);
+                return winner.ToDto();
             }
 
             _logger.LogWarning(ex, "Failed to auto-provision default certificate for User {UserId}.", normalizedUserId);
@@ -596,7 +593,7 @@ public sealed class CertificateAppService : ICertificateAppService
         }
 
         var certificates = await _certificateRepository.GetListByUserIdAsync(userId, cancellationToken);
-        return _mapper.Map<IReadOnlyList<CertificateResponseDto>>(certificates);
+        return certificates.ToDtoList();
     }
 
     public async Task<CertificateResponseDto> GetByIdAsync(Guid certificateId, CancellationToken cancellationToken = default)
@@ -616,7 +613,7 @@ public sealed class CertificateAppService : ICertificateAppService
                 403);
         }
 
-        return _mapper.Map<CertificateResponseDto>(certificate);
+        return certificate.ToDto();
     }
 
     private static SigningAppearance MapAppearanceOrDefault(SigningAppearanceDto? dto)

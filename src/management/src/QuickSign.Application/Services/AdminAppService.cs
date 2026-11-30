@@ -1,9 +1,9 @@
-using AutoMapper;
 using QuickSign.Application.Contracts.DTOs.Admin;
 using QuickSign.Application.Contracts.DTOs.Certificates;
 using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Application.Contracts.Infrastructure;
 using QuickSign.Application.Contracts.Services;
+using QuickSign.Application.Mappings;
 using QuickSign.Domain.Exceptions;
 using QuickSign.Domain.Repositories;
 using QuickSign.Domain.Shared;
@@ -25,7 +25,6 @@ public sealed class AdminAppService : IAdminAppService
     private readonly IApiKeyRepository _apiKeyRepository;
     private readonly IStorageCleanupJobQueue _storageCleanupJobQueue;
     private readonly ICurrentUserService _currentUserService;
-    private readonly IMapper _mapper;
 
     public AdminAppService(
         ICertificateAppService certificateAppService,
@@ -33,8 +32,7 @@ public sealed class AdminAppService : IAdminAppService
         ICertificateRepository certificateRepository,
         IApiKeyRepository apiKeyRepository,
         IStorageCleanupJobQueue storageCleanupJobQueue,
-        ICurrentUserService currentUserService,
-        IMapper mapper)
+        ICurrentUserService currentUserService)
     {
         _certificateAppService = certificateAppService;
         _signedDocumentRepository = signedDocumentRepository;
@@ -42,7 +40,6 @@ public sealed class AdminAppService : IAdminAppService
         _apiKeyRepository = apiKeyRepository;
         _storageCleanupJobQueue = storageCleanupJobQueue;
         _currentUserService = currentUserService;
-        _mapper = mapper;
     }
 
     public async Task<DashboardOverviewStatsDto> GetSystemOverviewStatsAsync(CancellationToken cancellationToken = default)
@@ -84,7 +81,7 @@ public sealed class AdminAppService : IAdminAppService
 
         return new AdminCertificateListResponseDto
         {
-            Items = _mapper.Map<IReadOnlyList<CertificateResponseDto>>(items),
+            Items = items.ToDtoList(),
             TotalCount = totalCount
         };
     }

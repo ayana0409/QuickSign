@@ -1,9 +1,9 @@
 using System.Text.Json;
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using QuickSign.Application.Contracts.DTOs.ApiKeys;
 using QuickSign.Application.Contracts.Infrastructure;
 using QuickSign.Application.Contracts.Services;
+using QuickSign.Application.Mappings;
 using QuickSign.Domain.ApiKeys;
 using QuickSign.Domain.Exceptions;
 using QuickSign.Domain.Repositories;
@@ -23,7 +23,6 @@ public sealed class ApiKeyAppService : IApiKeyAppService
     private readonly ICurrentUserService _currentUserService;
     private readonly ICacheService _cacheService;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IMapper _mapper;
     private readonly ILogger<ApiKeyAppService> _logger;
 
     public ApiKeyAppService(
@@ -33,7 +32,6 @@ public sealed class ApiKeyAppService : IApiKeyAppService
         ICurrentUserService currentUserService,
         ICacheService cacheService,
         IUnitOfWork unitOfWork,
-        IMapper mapper,
         ILogger<ApiKeyAppService> logger)
     {
         _apiKeyRepository = apiKeyRepository;
@@ -42,7 +40,6 @@ public sealed class ApiKeyAppService : IApiKeyAppService
         _currentUserService = currentUserService;
         _cacheService = cacheService;
         _unitOfWork = unitOfWork;
-        _mapper = mapper;
         _logger = logger;
     }
 
@@ -141,6 +138,6 @@ public sealed class ApiKeyAppService : IApiKeyAppService
     {
         var userId = _currentUserService.GetRequiredUserId();
         var keys = await _apiKeyRepository.GetListByUserIdAsync(userId, cancellationToken);
-        return _mapper.Map<IReadOnlyList<ApiKeyItemDto>>(keys);
+        return keys.ToDtoList();
     }
 }

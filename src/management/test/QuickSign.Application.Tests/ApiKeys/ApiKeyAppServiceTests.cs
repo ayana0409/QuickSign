@@ -1,5 +1,4 @@
 using System.Text.Json;
-using AutoMapper;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -25,7 +24,6 @@ public class ApiKeyAppServiceTests
     private readonly Mock<ICurrentUserService> _currentUserServiceMock = new();
     private readonly Mock<ICacheService> _cacheServiceMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
-    private readonly Mock<IMapper> _mapperMock = new();
     private readonly Mock<ILogger<ApiKeyAppService>> _loggerMock = new();
 
     private ApiKeyAppService CreateService()
@@ -37,7 +35,6 @@ public class ApiKeyAppServiceTests
             _currentUserServiceMock.Object,
             _cacheServiceMock.Object,
             _unitOfWorkMock.Object,
-            _mapperMock.Object,
             _loggerMock.Object);
     }
 

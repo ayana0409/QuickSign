@@ -1,9 +1,7 @@
-using AutoMapper;
 using FluentAssertions;
 using Moq;
 using QuickSign.Application.Contracts.DTOs.Documents;
 using QuickSign.Application.Contracts.Infrastructure;
-using QuickSign.Application.Mappings;
 using QuickSign.Application.Services;
 using QuickSign.Domain.Documents;
 using QuickSign.Domain.Exceptions;
@@ -18,20 +16,12 @@ public class DocumentAppServiceTests
 {
     private readonly Mock<ISignedDocumentRepository> _signedDocumentRepositoryMock = new();
     private readonly Mock<ICurrentUserService> _currentUserServiceMock = new();
-    private readonly IMapper _mapper;
-
-    public DocumentAppServiceTests()
-    {
-        var mapperConfig = new MapperConfiguration(cfg => cfg.AddProfile<QuickSignApplicationAutoMapperProfile>());
-        _mapper = mapperConfig.CreateMapper();
-    }
 
     private DocumentAppService CreateService()
     {
         return new DocumentAppService(
             _signedDocumentRepositoryMock.Object,
-            _currentUserServiceMock.Object,
-            _mapper);
+            _currentUserServiceMock.Object);
     }
 
     private static SignedDocument CreateSampleDocument(string ownerUserId = "usr-owner-01")
