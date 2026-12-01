@@ -34,8 +34,15 @@ type Config struct {
 	S3SecretKey     string
 	S3UseSSL          bool
 	S3PathStyle       bool
-	TrustedProxyCIDRs  []string
-	CORSAllowedOrigins []string
+	TrustedProxyCIDRs       []string
+	CORSAllowedOrigins      []string
+	RateLimitEnabled        bool
+	RateLimitVerifyFileRPM  int
+	RateLimitVerifyFileBurst int
+	RateLimitVerifyCodeRPM  int
+	RateLimitVerifyCodeBurst int
+	RateLimitSignRPM        int
+	RateLimitSignBurst      int
 }
 
 // LoadConfig reads configuration from .env (if present) and environment variables.
@@ -78,8 +85,15 @@ func LoadConfig() (*Config, error) {
 		S3SecretKey:     getEnv("S3_SECRET_KEY", ""),
 		S3UseSSL:          getEnvBool("S3_USE_SSL", strings.HasPrefix(strings.ToLower(getEnv("S3_ENDPOINT", "")), "https://")),
 		S3PathStyle:       getEnvBool("S3_PATH_STYLE", true),
-		TrustedProxyCIDRs:  parseCSV(getEnv("TRUSTED_PROXY_CIDRS", "")),
-		CORSAllowedOrigins: parseCSV(getEnv("CORS_ALLOWED_ORIGINS", "")),
+		TrustedProxyCIDRs:        parseCSV(getEnv("TRUSTED_PROXY_CIDRS", "")),
+		CORSAllowedOrigins:       parseCSV(getEnv("CORS_ALLOWED_ORIGINS", "")),
+		RateLimitEnabled:         getEnvBool("RATE_LIMIT_ENABLED", true),
+		RateLimitVerifyFileRPM:   getEnvInt("RATE_LIMIT_VERIFY_FILE_RPM", 30),
+		RateLimitVerifyFileBurst: getEnvInt("RATE_LIMIT_VERIFY_FILE_BURST", 10),
+		RateLimitVerifyCodeRPM:   getEnvInt("RATE_LIMIT_VERIFY_CODE_RPM", 60),
+		RateLimitVerifyCodeBurst: getEnvInt("RATE_LIMIT_VERIFY_CODE_BURST", 20),
+		RateLimitSignRPM:         getEnvInt("RATE_LIMIT_SIGN_RPM", 60),
+		RateLimitSignBurst:       getEnvInt("RATE_LIMIT_SIGN_BURST", 20),
 	}
 
 	return cfg, nil
@@ -138,6 +152,18 @@ func getEnvBool(key string, defaultVal bool) bool {
 	}
 	parsed, err := strconv.ParseBool(val)
 	if err != nil {
+		return defaultVal
+	}
+	return parsed
+}
+
+func getEnvInt(key string, defaultVal int) int {
+	val := strings.TrimSpace(os.Getenv(key))
+	if val == "" {
+		return defaultVal
+	}
+	parsed, err := strconv.Atoi(val)
+	if err != nil || parsed <= 0 {
 		return defaultVal
 	}
 	return parsed

@@ -219,20 +219,38 @@ func main() {
 		authMiddleware = httpAdapter.NewAuthMiddleware(pgRepo, authCache, jwtVerifier)
 		signHandler := httpAdapter.NewSignHandler(signingService)
 		verifyHandler := httpAdapter.NewVerifyHandler(verifyService)
-		if ipExtractor, ipErr := httpAdapter.NewClientIPExtractor(cfg.TrustedProxyCIDRs); ipErr != nil {
+		var ipExtractor *httpAdapter.ClientIPExtractor
+		if parsedExtractor, ipErr := httpAdapter.NewClientIPExtractor(cfg.TrustedProxyCIDRs); ipErr != nil {
 			log.Fatalf("[FATAL] Invalid TRUSTED_PROXY_CIDRS configuration: %v", ipErr)
 		} else {
+			ipExtractor = parsedExtractor
 			verifyHandler.SetIPExtractor(ipExtractor)
 		}
 		documentHandler := httpAdapter.NewDocumentHandler(pgRepo, s3Adapter)
 
+		var verifyFileLimiter, verifyCodeLimiter, signLimiter *httpAdapter.ShardedRateLimiter
+		if cfg.RateLimitEnabled {
+			verifyFileLimiter = httpAdapter.NewShardedRateLimiter(cfg.RateLimitVerifyFileRPM, cfg.RateLimitVerifyFileBurst)
+			verifyCodeLimiter = httpAdapter.NewShardedRateLimiter(cfg.RateLimitVerifyCodeRPM, cfg.RateLimitVerifyCodeBurst)
+			signLimiter = httpAdapter.NewShardedRateLimiter(cfg.RateLimitSignRPM, cfg.RateLimitSignBurst)
+			defer func() {
+				verifyFileLimiter.Stop()
+				verifyCodeLimiter.Stop()
+				signLimiter.Stop()
+			}()
+		}
+
 		router := httpAdapter.NewRouter(httpAdapter.RouterConfig{
-			AuthMiddleware:  authMiddleware,
-			SignHandler:     signHandler,
-			VerifyHandler:   verifyHandler,
-			DocumentHandler: documentHandler,
-			AllowedOrigins:  cfg.CORSAllowedOrigins,
-			DevMode:         cfg.IsDevelopment(),
+			AuthMiddleware:    authMiddleware,
+			SignHandler:       signHandler,
+			VerifyHandler:     verifyHandler,
+			DocumentHandler:   documentHandler,
+			IPExtractor:       ipExtractor,
+			VerifyFileLimiter: verifyFileLimiter,
+			VerifyCodeLimiter: verifyCodeLimiter,
+			SignLimiter:       signLimiter,
+			AllowedOrigins:    cfg.CORSAllowedOrigins,
+			DevMode:           cfg.IsDevelopment(),
 		})
 
 		httpServer = &http.Server{

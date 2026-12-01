@@ -79,10 +79,21 @@ export async function POST(request: NextRequest) {
 
   if (refreshToken) {
     try {
+      const forwardHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const clientIp =
+        request.headers.get("cf-connecting-ip")?.trim() ||
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        request.headers.get("x-real-ip")?.trim();
+      if (clientIp) {
+        forwardHeaders["X-Forwarded-For"] = clientIp;
+      }
+
       // .NET AuthController.RefreshTokenAsync expects [FromBody] string refreshToken
       const upstream = await fetch(`${DOTNET_API_URL}/auth/refresh`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: forwardHeaders,
         body: JSON.stringify(refreshToken),
         cache: "no-store",
       });

@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Protocols;
@@ -38,6 +40,7 @@ public static class HostConfigurationExtensions
         services.ConfigureApiBehavior();
         services.ConfigureJwtAuthentication(configuration, environment);
         services.ConfigureCorsPolicy(configuration);
+        services.ConfigureRateLimiting(configuration);
         services.ConfigureSwagger();
 
         return services;
@@ -59,6 +62,7 @@ public static class HostConfigurationExtensions
 
         // Security, Routing, and Controllers
         app.UseCors(DefaultCorsPolicyName);
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
@@ -329,6 +333,94 @@ public static class HostConfigurationExtensions
                     .AllowAnyHeader()
                     .AllowAnyMethod()
                     .AllowCredentials();
+            });
+        });
+
+        return services;
+    }
+
+    /// <summary>
+    /// Configures high-performance in-memory IP-partitioned rate limiting with separate quotas for Auth vs API endpoints.
+    /// </summary>
+    private static IServiceCollection ConfigureRateLimiting(this IServiceCollection services, IConfiguration configuration)
+    {
+        var rlOptions = configuration.GetSection(RateLimitingOptions.SectionName).Get<RateLimitingOptions>()
+            ?? new RateLimitingOptions();
+        var ipResolver = new ClientIpResolver(rlOptions.TrustedProxyCidrs);
+        services.AddSingleton(ipResolver);
+
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                var httpContext = context.HttpContext;
+                var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+                    ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                    : 1;
+
+                httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                httpContext.Response.ContentType = "application/json; charset=utf-8";
+                httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+                var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
+                var payload = new
+                {
+                    errorCode = QuickSignDomainErrorCodes.RateLimitExceeded,
+                    httpStatus = StatusCodes.Status429TooManyRequests,
+                    timestamp = DateTimeOffset.UtcNow.ToString("O"),
+                    traceId
+                };
+
+                await httpContext.Response.WriteAsync(JsonSerializer.Serialize(payload), cancellationToken);
+            };
+
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+            {
+                if (!rlOptions.Enabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
+                var path = httpContext.Request.Path.Value ?? string.Empty;
+                if (path.Equals("/health", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase))
+                {
+                    return RateLimitPartition.GetNoLimiter("exempt");
+                }
+
+                var clientIp = ipResolver.Resolve(httpContext);
+                var isAuthRoute = path.StartsWith("/api/v1/auth/", StringComparison.OrdinalIgnoreCase);
+
+                if (isAuthRoute)
+                {
+                    var authRpm = Math.Max(1, rlOptions.AuthRequestsPerMinute);
+                    var authBurst = Math.Max(1, rlOptions.AuthBurst);
+                    return RateLimitPartition.GetTokenBucketLimiter(
+                        $"auth:{clientIp}",
+                        _ => new TokenBucketRateLimiterOptions
+                        {
+                            TokenLimit = authBurst,
+                            TokensPerPeriod = authRpm,
+                            ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                            AutoReplenishment = true,
+                            QueueLimit = 0
+                        });
+                }
+
+                var apiRpm = Math.Max(1, rlOptions.ApiRequestsPerMinute);
+                var apiBurst = Math.Max(1, rlOptions.ApiBurst);
+                return RateLimitPartition.GetTokenBucketLimiter(
+                    $"api:{clientIp}",
+                    _ => new TokenBucketRateLimiterOptions
+                    {
+                        TokenLimit = apiBurst,
+                        TokensPerPeriod = apiRpm,
+                        ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                        AutoReplenishment = true,
+                        QueueLimit = 0
+                    });
             });
         });
 

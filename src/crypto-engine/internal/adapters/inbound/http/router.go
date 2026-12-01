@@ -14,10 +14,14 @@ import (
 
 // RouterConfig contains dependencies for building the HTTP server router.
 type RouterConfig struct {
-	AuthMiddleware  *AuthMiddleware
-	SignHandler     *SignHandler
-	VerifyHandler   *VerifyHandler
-	DocumentHandler *DocumentHandler
+	AuthMiddleware    *AuthMiddleware
+	SignHandler       *SignHandler
+	VerifyHandler     *VerifyHandler
+	DocumentHandler   *DocumentHandler
+	IPExtractor       *ClientIPExtractor
+	VerifyFileLimiter *ShardedRateLimiter
+	VerifyCodeLimiter *ShardedRateLimiter
+	SignLimiter       *ShardedRateLimiter
 	// AllowedOrigins restricts CORS Access-Control-Allow-Origin to explicit origins in production.
 	AllowedOrigins []string
 	// DevMode enables the Swagger UI at /swagger/ when true (APP_ENV=development).
@@ -28,20 +32,25 @@ type RouterConfig struct {
 func NewRouter(cfg RouterConfig) http.Handler {
 	mux := http.NewServeMux()
 
-	// Health check
+	// Health check (exempt from rate limiting)
 	mux.HandleFunc("GET /health", handleHealth)
 
-	// Signing Endpoints (Require 'sign' scope / authentication)
-	mux.HandleFunc("POST /api/v1/sign/pdf", cfg.AuthMiddleware.RequireAuth("sign", cfg.SignHandler.HandleSignPdf))
-	mux.HandleFunc("POST /api/v1/sign/json", cfg.AuthMiddleware.RequireAuth("sign", cfg.SignHandler.HandleSignJson))
+	// Signing Endpoints (Require 'sign' scope / authentication, isolated from Verify rate limits)
+	mux.HandleFunc("POST /api/v1/sign/pdf", RateLimitMiddleware("sign", cfg.SignLimiter, cfg.IPExtractor,
+		cfg.AuthMiddleware.RequireAuth("sign", cfg.SignHandler.HandleSignPdf)))
+	mux.HandleFunc("POST /api/v1/sign/json", RateLimitMiddleware("sign", cfg.SignLimiter, cfg.IPExtractor,
+		cfg.AuthMiddleware.RequireAuth("sign", cfg.SignHandler.HandleSignJson)))
 
-	// Verification Endpoints
-	mux.HandleFunc("POST /api/v1/verify/file", cfg.AuthMiddleware.OptionalAuth(cfg.VerifyHandler.HandleVerifyFile))
-	mux.HandleFunc("GET /api/v1/verify/code/{documentCode}", cfg.VerifyHandler.HandleVerifyByCode)
+	// Verification Endpoints (Isolated per-IP buckets for file upload vs QR code lookup)
+	mux.HandleFunc("POST /api/v1/verify/file", RateLimitMiddleware("verify-file", cfg.VerifyFileLimiter, cfg.IPExtractor,
+		cfg.AuthMiddleware.OptionalAuth(cfg.VerifyHandler.HandleVerifyFile)))
+	mux.HandleFunc("GET /api/v1/verify/code/{documentCode}", RateLimitMiddleware("verify-code", cfg.VerifyCodeLimiter, cfg.IPExtractor,
+		cfg.VerifyHandler.HandleVerifyByCode))
 
 	// Signed Document Download Endpoint
 	if cfg.DocumentHandler != nil {
-		mux.HandleFunc("GET /api/v1/documents/{id}/download", cfg.AuthMiddleware.RequireAuth("", cfg.DocumentHandler.HandleDownloadDocument))
+		mux.HandleFunc("GET /api/v1/documents/{id}/download", RateLimitMiddleware("sign", cfg.SignLimiter, cfg.IPExtractor,
+			cfg.AuthMiddleware.RequireAuth("", cfg.DocumentHandler.HandleDownloadDocument)))
 	}
 
 	// Swagger UI — only available in development mode

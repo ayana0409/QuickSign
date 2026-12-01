@@ -135,6 +135,12 @@ func (e *ClientIPExtractor) Extract(r *http.Request) string {
 		return peerAddr.String()
 	}
 
+	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+		if addr, parseErr := netip.ParseAddr(cfIP); parseErr == nil {
+			return addr.String()
+		}
+	}
+
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		parts := strings.Split(xff, ",")
 		// Walk right-to-left to find the first untrusted client IP appended by our proxy chain.

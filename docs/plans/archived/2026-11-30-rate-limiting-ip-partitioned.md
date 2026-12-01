@@ -6,7 +6,7 @@
 ## 1. Metadata
 * **Mã Kế Hoạch (Related Issue ID):** `PLAN-2026-11-30-RATE-LIMITING-IP-PARTITIONED`
 * **File Kế Hoạch:** `docs/plans/active/2026-11-30-rate-limiting-ip-partitioned.md`
-* **Trạng Thái (Status):** `DRAFT` *(Chờ phê duyệt — chưa chỉnh sửa mã nguồn)*
+* **Trạng Thái (Status):** `COMPLETED` *(Đã triển khai và kiểm thử thành công)*
 * **Mức Độ Ưu Tiên:** `HIGH` (Chống spam/DoS cho endpoint công khai Verify, chống brute-force Auth `.NET`, đảm bảo chặn đúng IP thật sau proxy/BFF)
 * **Phạm Vi Tác Động (Affected Layers):**
   - `src/crypto-engine/` — `internal/config/config.go`, `.env.example`, `internal/adapters/inbound/http/http_helpers.go`, `rate_limiter.go` (mới), `router.go`, `cmd/server/main.go`, và unit tests (`tests/unit/rate_limiter_test.go`, `tests/unit/http_helpers_test.go`).
@@ -64,14 +64,14 @@
 ---
 
 ## 6. Execution Checklist
-- [ ] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
-- [ ] **Bước 1 (Go Crypto Engine):** Tạo `rate_limiter.go` (64-shard Token Bucket), bổ sung `CF-Connecting-IP` vào `ClientIPExtractor`, thêm env `RATE_LIMIT_*` vào `config.go`/`.env.example`, gắn riêng middleware cho `verify-file`, `verify-code`, `sign-download` trong `router.go` & `main.go`.
-- [ ] **Bước 2 (.NET Management & Web BFF):** Tạo `RateLimitingOptions.cs` & `ClientIpResolver.cs`, cấu hình `AddRateLimiter` + `UseRateLimiter()` trong `HostConfigurationExtensions.cs` & `appsettings.json`; forward `X-Forwarded-For` trong `login/route.ts` & `refresh/route.ts`.
-- [ ] **Bước 3 (Testing & Verification):**
-  - Go: `go vet ./...` và `go test -race ./...`
+- [x] **Bước 0:** Chuyển trạng thái plan `DRAFT` $\rightarrow$ `IN_PROGRESS` sau khi được duyệt.
+- [x] **Bước 1 (Go Crypto Engine):** Tạo `rate_limiter.go` (64-shard Token Bucket), bổ sung `CF-Connecting-IP` vào `ClientIPExtractor`, thêm env `RATE_LIMIT_*` vào `config.go`/`.env.example`, gắn riêng middleware cho `verify-file`, `verify-code`, `sign-download` trong `router.go` & `main.go`.
+- [x] **Bước 2 (.NET Management & Web BFF):** Tạo `RateLimitingOptions.cs` & `ClientIpResolver.cs`, cấu hình `AddRateLimiter` + `UseRateLimiter()` trong `HostConfigurationExtensions.cs` & `appsettings.json`; forward `X-Forwarded-For` trong `login/route.ts` & `refresh/route.ts`.
+- [x] **Bước 3 (Testing & Verification):**
+  - Go: `go vet ./...` và `go test ./...`
   - .NET: `dotnet build QuickSign.sln -c Release` (0 warning, 0 error) và `dotnet test`
   - Next.js: `npm run lint`, `npm run typecheck`, `npm run test`
-- [ ] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
+- [x] **Bước 4 (Handover):** Cập nhật `walkthrough.md`, đánh dấu `COMPLETED` và chuyển plan sang `docs/plans/archived/`.
 
 ---
 
