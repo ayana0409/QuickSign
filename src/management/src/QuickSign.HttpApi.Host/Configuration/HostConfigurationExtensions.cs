@@ -65,6 +65,12 @@ public static class HostConfigurationExtensions
         app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.MapGet("/health", () => Results.Ok(new
+        {
+            status = "healthy",
+            service = "quicksign-management",
+            timestamp = DateTimeOffset.UtcNow.ToString("O")
+        })).AllowAnonymous();
         app.MapControllers();
 
         return app;

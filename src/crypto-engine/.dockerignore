@@ -1,0 +1,9 @@
+# Exclude local secrets, VCS metadata, and build artifacts from Docker build context
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+*.exe
+*.test
+tmp/

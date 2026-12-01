@@ -1,0 +1,178 @@
+services:
+  # One-shot schema migration runner: executes EF Core migrations before backends start.
+  db-migrator:
+    build:
+      context: ./src/management
+      dockerfile: Dockerfile
+      target: migrator
+    container_name: quicksign-db-migrator
+    restart: "no"
+    environment:
+      ConnectionStrings__Default: ${DB_CONNECTION_STRING:?DB_CONNECTION_STRING is required}
+    networks:
+      - quicksign-internal
+      - internal-net
+      - dokploy-network
+
+  # Go Crypto Engine: PAdES/JWS signing, verification, Vault & S3 operations (gRPC :50051, HTTP :50052).
+  crypto-engine:
+    build:
+      context: ./src/crypto-engine
+      dockerfile: Dockerfile
+    container_name: quicksign-crypto-engine
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    expose:
+      # gRPC must remain strictly inside quicksign-internal network (never publish :50051 to host)
+      - "50051"
+      - "50052"
+    depends_on:
+      db-migrator:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: ${GO_APP_ENV:-production}
+      GRPC_PORT: 50051
+      GRPC_BIND_ADDR: 0.0.0.0
+      GRPC_SHARED_SECRET: ${GRPC_SHARED_SECRET:?GRPC_SHARED_SECRET is required}
+      HTTP_PORT: 50052
+      VAULT_ADDR: ${VAULT_ADDR:?VAULT_ADDR is required}
+      VAULT_TOKEN: ${VAULT_TOKEN:?VAULT_TOKEN is required}
+      VAULT_KV_MOUNT: ${VAULT_KV_MOUNT:-secret}
+      VAULT_PATH_PREFIX: ${VAULT_PATH_PREFIX:-quicksign/users}
+      DATABASE_URL: ${GO_DATABASE_URL:?GO_DATABASE_URL is required}
+      REDIS_ADDR: ${GO_REDIS_ADDR:?GO_REDIS_ADDR is required}
+      REDIS_PASSWORD: ${GO_REDIS_PASSWORD:-}
+      SSO_AUTHORITY: ${SSO_AUTHORITY:?SSO_AUTHORITY is required}
+      SSO_INSECURE_SKIP_VERIFY: ${SSO_INSECURE_SKIP_VERIFY:-false}
+      WEB_PORTAL_URL: ${WEB_PORTAL_URL:?WEB_PORTAL_URL is required}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_BUCKET: ${S3_BUCKET:-app-assets}
+      S3_KEY_PREFIX: ${S3_KEY_PREFIX:-quicksign/signed}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_USE_SSL: ${S3_USE_SSL:-false}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
+      TRUSTED_PROXY_CIDRS: ${GO_TRUSTED_PROXY_CIDRS:-172.16.0.0/12,10.0.0.0/8}
+      CORS_ALLOWED_ORIGINS: ${GO_CORS_ALLOWED_ORIGINS:?GO_CORS_ALLOWED_ORIGINS is required}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_VERIFY_FILE_RPM: ${GO_RATE_LIMIT_VERIFY_FILE_RPM:-30}
+      RATE_LIMIT_VERIFY_FILE_BURST: ${GO_RATE_LIMIT_VERIFY_FILE_BURST:-10}
+      RATE_LIMIT_VERIFY_CODE_RPM: ${GO_RATE_LIMIT_VERIFY_CODE_RPM:-60}
+      RATE_LIMIT_VERIFY_CODE_BURST: ${GO_RATE_LIMIT_VERIFY_CODE_BURST:-20}
+      RATE_LIMIT_SIGN_RPM: ${GO_RATE_LIMIT_SIGN_RPM:-60}
+      RATE_LIMIT_SIGN_BURST: ${GO_RATE_LIMIT_SIGN_BURST:-20}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:50052/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.http.routers.quicksign-crypto-engine.rule=(Host(`thuandd.io.vn`) || Host(`traefik`)) && PathPrefix(`/quicksign-crypto-engine`)"
+      - "traefik.http.routers.quicksign-crypto-engine.entrypoints=web"
+      - "traefik.http.services.quicksign-crypto-engine.loadbalancer.server.port=50052"
+      - "traefik.http.routers.quicksign-crypto-engine.middlewares=quicksign-crypto-engine-stripprefix@docker"
+      - "traefik.http.middlewares.quicksign-crypto-engine-stripprefix.stripprefix.prefixes=/quicksign-crypto-engine"
+    networks:
+      - quicksign-internal
+      - web
+      - internal-net
+      - dokploy-network
+
+  # .NET Management Service: certificates, API keys, documents, admin & SSO BFF (HTTP :8080).
+  management:
+    build:
+      context: ./src/management
+      dockerfile: Dockerfile
+      target: host
+    container_name: quicksign-management
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    expose:
+      - "8080"
+    depends_on:
+      db-migrator:
+        condition: service_completed_successfully
+      crypto-engine:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: 8080
+      ConnectionStrings__Default: ${DB_CONNECTION_STRING:?DB_CONNECTION_STRING is required}
+      Redis__Configuration: ${REDIS_CONFIGURATION:?REDIS_CONFIGURATION is required}
+      SsoIdentity__Authority: ${SSO_AUTHORITY:?SSO_AUTHORITY is required}
+      SsoIdentity__TokenEndpoint: ${SSO_TOKEN_ENDPOINT:?SSO_TOKEN_ENDPOINT is required}
+      SsoIdentity__RegisterEndpoint: ${SSO_REGISTER_ENDPOINT:?SSO_REGISTER_ENDPOINT is required}
+      SsoIdentity__ClientId: ${SSO_CLIENT_ID:?SSO_CLIENT_ID is required}
+      SsoIdentity__ClientSecret: ${SSO_CLIENT_SECRET:-}
+      SsoIdentity__Scope: ${SSO_SCOPE:-openid profile email roles offline_access Identity}
+      SsoIdentity__AllowInsecureTls: ${SSO_ALLOW_INSECURE_TLS:-false}
+      CryptoEngine__GrpcEndpoint: http://crypto-engine:50051
+      CryptoEngine__GrpcSharedSecret: ${GRPC_SHARED_SECRET:?GRPC_SHARED_SECRET is required}
+      Cors__AllowedOrigins__0: ${CORS_ALLOWED_ORIGIN_0:?CORS_ALLOWED_ORIGIN_0 is required}
+      RateLimiting__Enabled: ${RATE_LIMIT_ENABLED:-true}
+      RateLimiting__AuthRequestsPerMinute: ${DOTNET_RATE_LIMIT_AUTH_RPM:-15}
+      RateLimiting__AuthBurst: ${DOTNET_RATE_LIMIT_AUTH_BURST:-5}
+      RateLimiting__ApiRequestsPerMinute: ${DOTNET_RATE_LIMIT_API_RPM:-120}
+      RateLimiting__ApiBurst: ${DOTNET_RATE_LIMIT_API_BURST:-30}
+      RateLimiting__TrustedProxyCidrs__0: ${TRUSTED_PROXY_CIDR_0:-172.16.0.0/12}
+      RateLimiting__TrustedProxyCidrs__1: ${TRUSTED_PROXY_CIDR_1:-10.0.0.0/8}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.docker.allownonrunning=true"
+      - "traefik.http.routers.quicksign-management.rule=(Host(`thuandd.io.vn`) || Host(`traefik`)) && PathPrefix(`/quicksign-management`)"
+      - "traefik.http.routers.quicksign-management.entrypoints=web"
+      - "traefik.http.services.quicksign-management.loadbalancer.server.port=8080"
+      - "traefik.http.routers.quicksign-management.middlewares=quicksign-management-sablier@docker,quicksign-management-stripprefix@docker"
+      - "traefik.http.middlewares.quicksign-management-stripprefix.stripprefix.prefixes=/quicksign-management"
+      # Sablier scale-to-zero after 30m of inactivity
+      - "sablier.enable=true"
+      - "sablier.group=quicksign-management"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.sablierurl=http://sablier:10000"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.sessionduration=30m"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.names=quicksign-management"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.mode=blocking"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.blocking.timeout=60s"
+    networks:
+      - quicksign-internal
+      - web
+      - internal-net
+      - dokploy-network
+
+# Note: If testing locally outside Dokploy, create external networks once:
+#   docker network create dokploy-network && docker network create web && docker network create internal-net
+networks:
+  quicksign-internal:
+    driver: bridge
+  web:
+    external: true
+  internal-net:
+    external: true
+  dokploy-network:
+    external: true
