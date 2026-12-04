@@ -1,0 +1,52 @@
+services:
+  crypto-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: quicksign-crypto-engine
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    env_file:
+      - .env
+    environment:
+      GRPC_PORT: 50051
+      GRPC_BIND_ADDR: 0.0.0.0
+      HTTP_PORT: 50052
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    expose:
+      # gRPC (:50051) stays internal-only on internal-net; HTTP (:50052) is routed via Traefik
+      - "50051"
+      - "50052"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:50052/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.http.routers.quicksign-crypto-engine.rule=(Host(`thuandd.io.vn`) || Host(`traefik`)) && PathPrefix(`/quicksign-crypto-engine`)"
+      - "traefik.http.routers.quicksign-crypto-engine.entrypoints=web"
+      - "traefik.http.services.quicksign-crypto-engine.loadbalancer.server.port=50052"
+      - "traefik.http.routers.quicksign-crypto-engine.middlewares=quicksign-crypto-engine-stripprefix@docker"
+      - "traefik.http.middlewares.quicksign-crypto-engine-stripprefix.stripprefix.prefixes=/quicksign-crypto-engine"
+    networks:
+      - web
+      - internal-net
+      - dokploy-network
+
+networks:
+  web:
+    external: true
+  internal-net:
+    external: true
+  dokploy-network:
+    external: true

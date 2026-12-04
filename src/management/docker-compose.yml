@@ -1,0 +1,59 @@
+services:
+  management:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: host
+    container_name: quicksign-management
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    env_file:
+      - .env
+    environment:
+      ASPNETCORE_HTTP_PORTS: 8080
+      CryptoEngine__GrpcEndpoint: ${CryptoEngine__GrpcEndpoint:-http://quicksign-crypto-engine:50051}
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.docker.allownonrunning=true"
+      - "traefik.http.routers.quicksign-management.rule=(Host(`thuandd.io.vn`) || Host(`traefik`)) && PathPrefix(`/quicksign-management`)"
+      - "traefik.http.routers.quicksign-management.entrypoints=web"
+      - "traefik.http.services.quicksign-management.loadbalancer.server.port=8080"
+      - "traefik.http.routers.quicksign-management.middlewares=quicksign-management-sablier@docker,quicksign-management-stripprefix@docker"
+      - "traefik.http.middlewares.quicksign-management-stripprefix.stripprefix.prefixes=/quicksign-management"
+      # Sablier scale-to-zero after 30m of inactivity
+      - "sablier.enable=true"
+      - "sablier.group=quicksign-management"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.sablierurl=http://sablier:10000"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.sessionduration=30m"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.names=quicksign-management"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.mode=blocking"
+      - "traefik.http.middlewares.quicksign-management-sablier.plugin.sablier.blocking.timeout=60s"
+    networks:
+      - web
+      - internal-net
+      - dokploy-network
+
+networks:
+  web:
+    external: true
+  internal-net:
+    external: true
+  dokploy-network:
+    external: true
