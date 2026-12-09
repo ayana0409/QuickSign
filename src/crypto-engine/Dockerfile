@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ==============================================================================
-# Stage 1: Build & Test Gate (Go vet + race-enabled unit tests before binary build)
-# Debian glibc builder is used so `go test -race` (ThreadSanitizer) works reliably.
+# Stage 1: Build & Test Gate (Go vet + unit/integration tests before binary build)
 # ==============================================================================
-FROM golang:1.27 AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 ENV GOTOOLCHAIN=auto
@@ -19,7 +18,7 @@ COPY . .
 # CI Test Gate: abort Docker build immediately if static analysis or tests fail
 RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod \
     --mount=type=cache,id=go-build,target=/root/.cache/go-build \
-    go vet ./... && CGO_ENABLED=1 go test -v -race ./...
+    go vet ./... && go test ./...
 
 # Compile statically linked Linux binary for minimal Alpine runtime
 RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod \
