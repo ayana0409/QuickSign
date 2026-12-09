@@ -8,7 +8,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Copy solution and project manifests first to maximize NuGet restore layer caching
-COPY QuickSign.sln nuget.config ./
+COPY QuickSign.sln ./
 COPY src/QuickSign.Domain.Shared/QuickSign.Domain.Shared.csproj src/QuickSign.Domain.Shared/
 COPY src/QuickSign.Domain/QuickSign.Domain.csproj src/QuickSign.Domain/
 COPY src/QuickSign.Application.Contracts/QuickSign.Application.Contracts.csproj src/QuickSign.Application.Contracts/
