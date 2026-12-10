@@ -14,11 +14,11 @@ import {
   HardDrives,
   Key,
   PenNib,
-  ShieldCheck,
   ShieldWarning,
   SignOut,
 } from "@phosphor-icons/react";
 import { clsx } from "clsx";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { useTranslation } from "@/i18n/language-context";
@@ -154,9 +154,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               title={t.common.brandName}
               className="flex items-center gap-3 min-w-0"
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 ring-1 ring-emerald-500/25">
-                <ShieldCheck size={20} weight="duotone" className="text-emerald-400" />
-              </div>
+              <BrandLogo size="md" />
               {!sidebarCollapsed && (
                 <span className="text-base font-semibold tracking-tight text-white truncate">
                   {t.common.brandName}
@@ -305,7 +303,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       >
         <div className="flex items-center justify-between px-4 py-3">
           <Link href="/overview" className="flex items-center gap-2.5">
-            <ShieldCheck size={22} weight="duotone" className="text-emerald-400" />
+            <BrandLogo size="sm" />
             <span className="text-base font-semibold text-white">
               {t.common.brandName}
             </span>

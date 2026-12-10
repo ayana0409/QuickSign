@@ -2,7 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { ChartBar, ShieldCheck } from "@phosphor-icons/react";
+import { ChartBar } from "@phosphor-icons/react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { useTranslation } from "@/i18n/language-context";
@@ -16,9 +17,7 @@ export function PublicHeader() {
     <header className={uiStyles.layout.publicHeader}>
       <div className={uiStyles.layout.publicHeaderInner}>
         <Link href="/verify" className="flex items-center gap-2.5 min-h-[44px]">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 ring-1 ring-emerald-500/25">
-            <ShieldCheck size={20} weight="duotone" className="text-emerald-400" />
-          </div>
+          <BrandLogo size="md" />
           <span className="text-base font-semibold tracking-tight text-white">
             {t.common.brandName}
           </span>

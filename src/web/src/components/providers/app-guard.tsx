@@ -8,6 +8,7 @@ import {
   Wrench,
   X,
 } from "@phosphor-icons/react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { DoubleBezelCard } from "@/components/ui/double-bezel-card";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 import { useTranslation } from "@/i18n/language-context";
@@ -71,9 +72,7 @@ function GuardStatusScreen({
 
       <header className="relative z-10 mx-auto flex w-full max-w-5xl items-center justify-between px-4 pt-6 sm:px-6 sm:pt-8">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.04] ring-1 ring-white/10">
-            <ShieldCheck size={18} weight="light" className="text-emerald-400" />
-          </div>
+          <BrandLogo size="md" />
           <span className="text-sm font-semibold tracking-tight text-white">
             {t.common.brandName}
           </span>

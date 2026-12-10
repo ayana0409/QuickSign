@@ -3,7 +3,8 @@
 import React, { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, FileMagnifyingGlass, ShieldCheck } from "@phosphor-icons/react";
+import { ArrowUpRight, FileMagnifyingGlass } from "@phosphor-icons/react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { useTranslation } from "@/i18n/language-context";
@@ -30,9 +31,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         />
 
         <div className="relative flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/25">
-            <ShieldCheck size={22} weight="duotone" className="text-emerald-400" />
-          </div>
+          <BrandLogo size="lg" />
           <span className="text-lg font-semibold tracking-tight text-white">
             {t.common.brandName}
           </span>
@@ -83,7 +82,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <main className={uiStyles.layout.authFormPane}>
         <div className="flex items-center justify-between lg:justify-end">
           <div className="flex items-center gap-2.5 lg:hidden">
-            <ShieldCheck size={22} weight="duotone" className="text-emerald-400" />
+            <BrandLogo size="sm" />
             <span className="text-base font-semibold tracking-tight text-white">
               {t.common.brandName}
             </span>
