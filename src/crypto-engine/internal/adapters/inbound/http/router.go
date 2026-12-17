@@ -47,10 +47,12 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/verify/code/{documentCode}", RateLimitMiddleware("verify-code", cfg.VerifyCodeLimiter, cfg.IPExtractor,
 		cfg.VerifyHandler.HandleVerifyByCode))
 
-	// Signed Document Download Endpoint
+	// Signed Document Download Endpoints (require 'sign' scope for API Keys; isolated from signing rate limits)
 	if cfg.DocumentHandler != nil {
-		mux.HandleFunc("GET /api/v1/documents/{id}/download", RateLimitMiddleware("sign", cfg.SignLimiter, cfg.IPExtractor,
-			cfg.AuthMiddleware.RequireAuth("", cfg.DocumentHandler.HandleDownloadDocument)))
+		mux.HandleFunc("GET /api/v1/documents/{id}/download", RateLimitMiddleware("download", cfg.SignLimiter, cfg.IPExtractor,
+			cfg.AuthMiddleware.RequireAuth("sign", cfg.DocumentHandler.HandleDownloadDocument)))
+		mux.HandleFunc("GET /api/v1/documents/code/{documentCode}/download", RateLimitMiddleware("download", cfg.SignLimiter, cfg.IPExtractor,
+			cfg.AuthMiddleware.RequireAuth("sign", cfg.DocumentHandler.HandleDownloadDocumentByCode)))
 	}
 
 	// Swagger UI — only available in development mode
@@ -110,7 +112,7 @@ func corsMiddleware(next http.Handler, allowedOrigins []string, devMode bool) ht
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Document-Code")
-		w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition, X-Document-Code")
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition, X-Document-Code, X-Document-Id")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

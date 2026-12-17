@@ -250,6 +250,7 @@ func (i *SignPdfInput) Validate() error {
 
 // SignPdfOutput represents the outcome of a PDF signing operation.
 type SignPdfOutput struct {
+	DocumentID     string
 	SignedBytes    []byte
 	DocumentCode   string
 	DocumentName   string
@@ -279,6 +280,7 @@ func (i *SignJsonInput) Validate() error {
 
 // SignJsonOutput represents the result of signing structured JSON data into JWS.
 type SignJsonOutput struct {
+	DocumentID   string
 	JwsToken     string
 	DocumentCode string
 	PayloadHash  string

@@ -38,6 +38,7 @@ func NewSignHandler(signingUseCase ports.DocumentSigningUseCase) *SignHandler {
 //	@Param        reason         formData  string  false  "Reason for signing (embedded in the signature dictionary)"
 //	@Param        location       formData  string  false  "Location of signing (embedded in the signature dictionary)"
 //	@Success      200  {file}    binary   "Signed PDF file"
+//	@Header       200  {string}  X-Document-Id    "Generated document UUID"
 //	@Header       200  {string}  X-Document-Code  "Generated document tracking code (e.g. DOC-2026-6AB19FD9)"
 //	@Failure      400  {object}  ErrorResponse    "Invalid PDF or missing required fields"
 //	@Failure      401  {object}  ErrorResponse    "Authentication required"
@@ -130,6 +131,7 @@ func (h *SignHandler) HandleSignPdf(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", buildAttachmentContentDisposition(header.Filename, output.DocumentCode, "_signed", ".pdf"))
+	w.Header().Set("X-Document-Id", output.DocumentID)
 	w.Header().Set("X-Document-Code", output.DocumentCode)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(output.SignedBytes)
@@ -141,6 +143,7 @@ type signJsonRequest struct {
 }
 
 type signJsonResponse struct {
+	DocumentID   string `json:"documentId"`
 	Jws          string `json:"jws"`
 	DocumentCode string `json:"documentCode"`
 	PayloadHash  string `json:"payloadHash"`
@@ -158,6 +161,7 @@ type signJsonResponse struct {
 //	@Produce      json
 //	@Param        body  body      signJsonRequest   true  "JSON payload and optional certificate selection"
 //	@Success      200   {object}  signJsonResponse  "JWS compact token and document metadata"
+//	@Header       200   {string}  X-Document-Id     "Generated document UUID"
 //	@Header       200   {string}  X-Document-Code   "Generated document tracking code"
 //	@Failure      400   {object}  ErrorResponse     "Invalid request body or empty payload"
 //	@Failure      401   {object}  ErrorResponse     "Authentication required"
@@ -216,10 +220,12 @@ func (h *SignHandler) HandleSignJson(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Document-Id", output.DocumentID)
 	w.Header().Set("X-Document-Code", output.DocumentCode)
 	w.WriteHeader(http.StatusOK)
 
 	resp := signJsonResponse{
+		DocumentID:   output.DocumentID,
 		Jws:          output.JwsToken,
 		DocumentCode: output.DocumentCode,
 		PayloadHash:  output.PayloadHash,

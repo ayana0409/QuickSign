@@ -322,6 +322,7 @@ func (s *SigningService) SignPdf(ctx context.Context, input domain.SignPdfInput)
 	}
 
 	return &domain.SignPdfOutput{
+		DocumentID:     docEntity.ID,
 		SignedBytes:    signedBytes,
 		DocumentCode:   docCode,
 		DocumentName:   input.FileName,
@@ -396,6 +397,7 @@ func (s *SigningService) SignJson(ctx context.Context, input domain.SignJsonInpu
 	}
 
 	return &domain.SignJsonOutput{
+		DocumentID:   docEntity.ID,
 		JwsToken:     jwsToken,
 		DocumentCode: docCode,
 		PayloadHash:  payloadHash,
