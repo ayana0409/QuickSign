@@ -826,8 +826,12 @@ Phản hồi không có nội dung body (Status 204).
 * **Content-Type:** `application/pdf`
 * **Headers:**
   - `Content-Disposition: attachment; filename="<original_name>_signed.pdf"`
+  - `X-Document-Id: <uuid>` (UUID định danh bản ghi tài liệu vừa được lưu)
   - `X-Document-Code: DOC-YYYY-XXXXXXXX` (Mã định danh duy nhất vừa được sinh)
 * **Response Body:** Dữ liệu nhị phân (Binary Stream) của file PDF đã nhúng chữ ký PAdES-BES và mã QR.
+
+> [!NOTE]
+> **Lưu ý về Async S3 Upload:** Sau khi ký xong, Go Crypto Engine trả ngay binary stream về cho client và đẩy tác vụ tải file PDF đã ký lên Garage S3 vào worker pool bất đồng bộ. Đối tác nên sử dụng trực tiếp binary stream từ response của `POST /api/v1/sign/pdf` nếu cần gửi/hiển thị ngay lúc ký; các lần tải lại sau mới gọi endpoint `/download`. Nếu gọi `/download` trong vòng 60 giây đầu khi S3 chưa đồng bộ xong, API sẽ trả `503 SERVICE_UNAVAILABLE` kèm header `Retry-After: 2`.
 
 #### Mã Lỗi Thường Gặp
 * `INVALID_PDF_FORMAT` (400): File rỗng, hỏng hoặc không đúng chuẩn cấu trúc PDF.
@@ -863,19 +867,26 @@ Phản hồi không có nội dung body (Status 204).
 
 #### Response Thành Công (HTTP 200 OK)
 * **Content-Type:** `application/json`
+* **Headers:**
+  - `X-Document-Id: <uuid>` (UUID định danh bản ghi tài liệu vừa được lưu)
+  - `X-Document-Code: DOC-YYYY-XXXXXXXX` (Mã định danh duy nhất vừa được sinh)
 
 | Tên Trường | Kiểu Dữ Liệu | Mô Tả |
 | :--- | :--- | :--- |
+| `documentId` | `string` (UUID) | UUID định danh tài liệu đã lưu trong cơ sở dữ liệu |
 | `documentCode` | `string` | Mã định danh tài liệu (`jti` trong JWS Header) |
 | `jws` | `string` | Chuỗi ký số JWS chuẩn RFC 7515 (`header.payload.signature`) |
-| `signedAt` | `string` (ISO8601) | Thời điểm ký số |
+| `payloadHash` | `string` | Mã băm SHA-256 của payload JSON |
+| `createdAt` | `string` (ISO8601) | Thời điểm ký số |
 
 *Ví dụ Response:*
 ```json
 {
+  "documentId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "documentCode": "DOC-2026-JWS00123",
   "jws": "eyJhbGciOiJSUzI1NiIsImp0aSI6IkRPQy0yMDI2LUpXUzAwMTIzIn0.ey...MEYCIQ...",
-  "signedAt": "2026-11-18T16:00:00Z"
+  "payloadHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
+  "createdAt": "2026-11-18T16:00:00Z"
 }
 ```
 
@@ -965,10 +976,10 @@ Phản hồi không có nội dung body (Status 204).
 
 ---
 
-### 8.5. Tải Lại Tài Liệu Đã Ký (Download Signed Document)
+### 8.5. Tải Lại Tài Liệu Đã Ký Theo UUID (Download Signed Document by ID)
 * **URL:** `/api/v1/documents/{id}/download`
 * **Method:** `GET`
-* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>` HOẶC `X-API-Key: qs_live_...`)
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>` HOẶC `X-API-Key: qs_live_...` yêu cầu scope `sign`)
 
 #### Path Parameters
 | Tên Tham Số | Kiểu Dữ Liệu | Bắt Buộc? | Mô Tả |
@@ -976,14 +987,40 @@ Phản hồi không có nội dung body (Status 204).
 | `id` | `string` (UUID) | **Required** | GUID của tài liệu đã ký cần tải lại |
 
 #### Response Thành Công (HTTP 200 OK)
-* **Tài liệu PDF:** `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="<original_name>_signed.pdf"`, `X-Document-Code: DOC-YYYY-XXXXXXXX`. Luồng nhị phân được đọc trực tiếp từ S3-compatible storage (Garage S3) theo `storage_path`.
+* **Headers chung:** `X-Document-Id: <uuid>`, `X-Document-Code: DOC-YYYY-XXXXXXXX`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`.
+* **Tài liệu PDF:** `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="<original_name>_signed.pdf"`. Luồng nhị phân được đọc trực tiếp từ S3-compatible storage (Garage S3) theo `storage_path`.
 * **Tài liệu JSON (JWS):** `Content-Type: application/jose; charset=utf-8` (chuẩn RFC 7515 §9.2), `Content-Disposition: attachment; filename="<document_code>.jws"`, trả về chuỗi JWS Compact lưu trong `signature_value`.
 
 #### Mã Lỗi Thường Gặp
+* `INVALID_PAYLOAD` (400): Định dạng `id` không phải UUID hợp lệ.
 * `UNAUTHORIZED` (401): Thiếu hoặc sai token xác thực.
 * `FORBIDDEN_ACCESS` (403): Tài liệu thuộc sở hữu của người dùng khác.
-* `DOCUMENT_NOT_FOUND` (404): Không tìm thấy tài liệu hoặc tệp PDF chưa có trong S3 storage.
-* `SERVICE_UNAVAILABLE` (503): Lỗi kết nối tới S3 storage khi đọc tệp.
+* `API_KEY_SCOPE_INSUFFICIENT` (403): API Key thiếu scope `sign`.
+* `DOCUMENT_NOT_FOUND` (404): Không tìm thấy tài liệu hoặc tệp PDF không tồn tại trên S3 storage (sau cửa sổ đồng bộ 60 giây).
+* `SERVICE_UNAVAILABLE` (503): Tài liệu PDF vừa ký đang đồng bộ lên S3 (kèm header `Retry-After: 2`) hoặc lỗi kết nối tới S3 storage.
+
+---
+
+### 8.6. Tải Lại Tài Liệu Đã Ký Theo Mã Tài Liệu (Download Signed Document by Document Code)
+* **URL:** `/api/v1/documents/code/{documentCode}/download`
+* **Method:** `GET`
+* **Xác thực:** Bắt buộc (`Authorization: Bearer <JWT>` HOẶC `X-API-Key: qs_live_...` yêu cầu scope `sign`)
+
+#### Path Parameters
+| Tên Tham Số | Kiểu Dữ Liệu | Bắt Buộc? | Mô Tả |
+| :--- | :--- | :---: | :--- |
+| `documentCode` | `string` | **Required** | Mã định danh tài liệu định dạng `DOC-YYYY-XXXXXXXX` (hệ thống tự chuẩn hóa chữ hoa) |
+
+#### Response Thành Công (HTTP 200 OK)
+Giống hệt mục **8.5** (`application/pdf` hoặc `application/jose; charset=utf-8`, kèm đầy đủ headers `Content-Disposition`, `X-Document-Id`, `X-Document-Code`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`).
+
+#### Mã Lỗi Thường Gặp
+* `INVALID_PAYLOAD` (400): Định dạng `documentCode` không khớp `DOC-YYYY-XXXXXXXX`.
+* `UNAUTHORIZED` (401): Thiếu hoặc sai token xác thực.
+* `FORBIDDEN_ACCESS` (403): Tài liệu thuộc sở hữu của người dùng khác.
+* `API_KEY_SCOPE_INSUFFICIENT` (403): API Key thiếu scope `sign`.
+* `DOCUMENT_NOT_FOUND` (404): Không tìm thấy tài liệu hoặc tệp PDF không tồn tại trên S3 storage (sau cửa sổ đồng bộ 60 giây).
+* `SERVICE_UNAVAILABLE` (503): Tài liệu PDF vừa ký đang đồng bộ lên S3 (kèm header `Retry-After: 2`) hoặc lỗi kết nối tới S3 storage.
 
 ---
 

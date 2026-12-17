@@ -1,7 +1,7 @@
 # Enterprise Plan: Bổ Sung `X-Document-Id`, Tải Tài Liệu Theo `documentCode` & Hardening Bảo Mật
 
 ## 1. Metadata
-- **Status**: `DRAFT`
+- **Status**: `COMPLETED`
 - **Created Date**: `2026-12-17`
 - **Related Request**: QuickBite Integration Change Request (`quicksign-api-change-request.md`)
 - **Affected Layers**: `src/crypto-engine`, `docs/`
@@ -59,14 +59,14 @@ Không phát sinh mã lỗi mới. Tái sử dụng các mã lỗi `SCREAMING_SN
 
 ## 5. Execution Checklist
 
-- [ ] Cập nhật `SignPdfOutput` và `SignJsonOutput` trong `src/crypto-engine/internal/core/domain/signing.go`.
-- [ ] Gán `DocumentID: docEntity.ID` trong `SigningService.SignPdf` và `SigningService.SignJson`.
-- [ ] Cập nhật `HandleSignPdf` và `HandleSignJson` trong `sign_handler.go` để trả header `X-Document-Id` (và `documentId` trong JSON body).
-- [ ] Refactor `document_handler.go` (`serveSignedDocument`), thêm validate UUID/`documentCode`, thêm `HandleDownloadDocumentByCode`, thêm security headers và xử lý 60s Async S3 Upload (`503` + `Retry-After: 2`).
-- [ ] Cập nhật `router.go` (thêm route `/code/{documentCode}/download`, scope `"sign"`, bucket `"download"`, CORS expose `X-Document-Id`).
-- [ ] Cập nhật `docs/quicksign_api_specification.md`.
-- [ ] Cập nhật & bổ sung unit tests trong `src/crypto-engine/tests/unit/`.
-- [ ] Chạy `go vet ./...` và `go test -v -race ./...` trong `src/crypto-engine`.
+- [x] Cập nhật `SignPdfOutput` và `SignJsonOutput` trong `src/crypto-engine/internal/core/domain/signing.go`.
+- [x] Gán `DocumentID: docEntity.ID` trong `SigningService.SignPdf` và `SigningService.SignJson`.
+- [x] Cập nhật `HandleSignPdf` và `HandleSignJson` trong `sign_handler.go` để trả header `X-Document-Id` (và `documentId` trong JSON body).
+- [x] Refactor `document_handler.go` (`serveSignedDocument`), thêm validate UUID/`documentCode`, thêm `HandleDownloadDocumentByCode`, thêm security headers và xử lý 60s Async S3 Upload (`503` + `Retry-After: 2`).
+- [x] Cập nhật `router.go` (thêm route `/code/{documentCode}/download`, scope `"sign"`, bucket `"download"`, CORS expose `X-Document-Id`).
+- [x] Cập nhật `docs/quicksign_api_specification.md`.
+- [x] Cập nhật & bổ sung unit tests trong `src/crypto-engine/tests/unit/`.
+- [x] Chạy `go vet ./...` và `go test -v -race ./...` trong `src/crypto-engine`.
 
 ---
 
