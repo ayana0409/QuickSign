@@ -106,6 +106,7 @@
       "revokedAt": "Revoked on",
       "revokedReason": "Reason",
       "detailsToggle": "Technical details",
+      "certificateId": "Certificate ID",
       "serial": "Serial number",
       "publicKey": "Public key",
       "copy": "Copy",

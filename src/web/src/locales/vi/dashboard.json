@@ -106,6 +106,7 @@
       "revokedAt": "Ngày thu hồi",
       "revokedReason": "Lý do thu hồi",
       "detailsToggle": "Thông tin kỹ thuật",
+      "certificateId": "Mã chứng thư (Certificate ID)",
       "serial": "Số sê-ri",
       "publicKey": "Khóa công khai",
       "copy": "Sao chép",
