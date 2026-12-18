@@ -462,6 +462,25 @@ export function CertificatesManager() {
                     </p>
                   )}
 
+                  {/* Display Certificate ID directly on the card for easy API integration */}
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+                        {t.dashboard.certificates.fields.certificateId}
+                      </p>
+                      <p className="font-mono text-xs text-zinc-200 break-all">
+                        {cert.id}
+                      </p>
+                    </div>
+                    <div className="shrink-0">
+                      <CopyButton
+                        value={cert.id}
+                        label={t.dashboard.certificates.fields.copy}
+                        copiedLabel={t.dashboard.certificates.fields.copied}
+                      />
+                    </div>
+                  </div>
+
                   <details className={uiStyles.detailsDrawer.root}>
                     <summary className={uiStyles.detailsDrawer.summary}>
                       <span>{t.dashboard.certificates.fields.detailsToggle}</span>
